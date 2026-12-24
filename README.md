@@ -1,6 +1,6 @@
 # pedanT
 
-A set of guitar effect plugins written in Rust with
+A set of guitar effect plugins, and a sampler, written in Rust with
 [nih-plug](https://github.com/robbert-vdh/nih-plug). Each builds as **VST3** and
 **CLAP** on macOS and Linux; chain them in your DAW in any order.
 
@@ -14,6 +14,7 @@ A set of guitar effect plugins written in Rust with
 | pedanT Reverb     | Size, Damping, Pre-delay, Mix                         | Freeverb-style (8 combs + 4 allpasses), band-limited wet signal |
 | pedanT EQ         | 24 bands, Output, Gain scale, Delta, Bypass           | Stereo, zero-latency parametric EQ with a spectrum analyzer, see [below](#pedant-eq) |
 | pedanT Multiband  | Per band: Threshold, Ratio, Gain, Attack, Release; two crossovers | Stereo three-band compressor that shows what it does to the spectrum, see [below](#pedant-multiband) |
+| pedanT Sampler    | Mode, Start, Loop, End, Crossfade, Root, Tune, ADSR, Gain | Instrument: plays an audio file with MIDI notes, see [below](#pedant-sampler) |
 
 The pedals also have an **On** switch, crossfaded so it doesn't click. All
 parameters are host-automatable. Drag knobs vertically (Shift = fine), scroll to
@@ -52,6 +53,21 @@ gain applied right now at each frequency (cream curve). Drag the vertical lines
 to move the crossovers and the nodes to set each band's gain; Shift = fine,
 double-click to reset.
 
+## pedanT Sampler
+
+Put it on an instrument track and load a WAV, AIFF, FLAC, MP3 or OGG file of up
+to 5 minutes. If it's a single note, the root key and tuning are detected.
+
+- **One-shot** plays to the end, **Gate** while the key is held, **Loop** repeats
+  the shaded part while the key is held
+- Drag the markers on the waveform; Shift = fine, double-click to reset. The loop
+  start snaps to where the wave matches the end, and **Crossfade** blends the seam
+- The level of a single note is evened out inside the loop, so its decay doesn't pulse
+- 16 voices, velocity, pitch bend (±2 semitones), sustain pedal
+- Band-limited resampling: high notes don't alias
+
+The session stores the path of the file, not the audio, so keep the file in place.
+
 ## Building
 
 Requires a recent stable Rust toolchain.
@@ -81,9 +97,9 @@ On macOS pass `~/Library/Audio/Plug-Ins/VST3`. The CLAP versions stay in
 ```
 pedal/       Shared: the Effect trait, the Pedal<E> plugin wrapper (I/O, on/off,
              window), knobs, frequency graph, spectrum analyzer, parameter constructors,
-             filters, ADAA tanh
-plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ is stereo
-             and has its own window, so it doesn't use Pedal<E>
+             filters, pitch detection, ADAA tanh
+plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ
+             and the sampler have their own windows, so they don't use Pedal<E>
 ```
 
 The audio thread never locks or allocates; buffers are allocated in `prepare()`.

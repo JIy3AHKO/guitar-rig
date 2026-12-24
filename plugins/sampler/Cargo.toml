@@ -1,0 +1,16 @@
+[package]
+name = "sampler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nih_plug.workspace = true
+nih_plug_egui.workspace = true
+pedal.workspace = true
+pollster = "1"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+symphonia = { version = "0.6", default-features = false, features = ["wav", "aiff", "pcm", "flac", "mp3", "ogg", "vorbis"] }

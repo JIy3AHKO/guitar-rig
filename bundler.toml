@@ -21,3 +21,6 @@ name = "pedanT EQ"
 
 [multiband]
 name = "pedanT Multiband"
+
+[sampler]
+name = "pedanT Sampler"

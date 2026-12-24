@@ -6,16 +6,16 @@
 use nih_plug::prelude::*;
 use pedal::egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Sense, Stroke, Ui};
 use pedal::filters::{Biquad, BiquadCoefs};
+use pedal::pitch::{detect_pitch, note_for_frequency, FRAME_LEN};
 use pedal::widgets::{knob, toggle, TEXT_DIM};
 use pedal::{Effect, Pedal};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-mod pitch;
-use pitch::{detect_pitch, note_for_frequency, FRAME_LEN};
-
 const TARGET_RATE: f32 = 12_000.0;
 const HOP: usize = 512;
+const MIN_FREQ: f32 = 60.0;
+const MAX_FREQ: f32 = 1200.0;
 /// How long the display holds the last note.
 const HOLD_SECONDS: f64 = 0.8;
 
@@ -77,7 +77,7 @@ impl Tuner {
         for i in 0..FRAME_LEN {
             self.frame[i] = self.ring[(self.ring_pos + i) % FRAME_LEN];
         }
-        detect_pitch(&self.frame[..], &mut self.diff[..], self.rate)
+        detect_pitch(&self.frame[..], &mut self.diff[..], self.rate, MIN_FREQ, MAX_FREQ)
     }
 }
 

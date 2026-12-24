@@ -2,14 +2,13 @@
 
 pub const FRAME_LEN: usize = 2048;
 const WINDOW: usize = 1024;
-const MIN_FREQ: f32 = 60.0;
-const MAX_FREQ: f32 = 1200.0;
 const YIN_THRESHOLD: f32 = 0.15;
 const GATE_RMS: f32 = 0.003; // ~ -50 dBFS
 const MAX_TAU: usize = FRAME_LEN - WINDOW - 1;
 
-/// YIN pitch estimate of `frame` (length >= WINDOW + MAX_TAU + 1) at `rate` Hz.
-pub fn detect_pitch(frame: &[f32], diff: &mut [f32], rate: f32) -> Option<f32> {
+/// YIN pitch estimate, between `min_freq` and `max_freq`, of `frame`
+/// (length >= WINDOW + MAX_TAU + 1) at `rate` Hz.
+pub fn detect_pitch(frame: &[f32], diff: &mut [f32], rate: f32, min_freq: f32, max_freq: f32) -> Option<f32> {
     // Use the most recent part of the frame for the analysis window.
     let start = frame.len() - WINDOW - MAX_TAU - 1;
     let x = &frame[start..];
@@ -19,8 +18,8 @@ pub fn detect_pitch(frame: &[f32], diff: &mut [f32], rate: f32) -> Option<f32> {
         return None;
     }
 
-    let min_tau = ((rate / MAX_FREQ) as usize).max(2);
-    let max_tau = ((rate / MIN_FREQ) as usize).min(MAX_TAU);
+    let min_tau = ((rate / max_freq) as usize).max(2);
+    let max_tau = ((rate / min_freq) as usize).min(MAX_TAU);
 
     // Difference function + cumulative mean normalisation.
     diff[0] = 1.0;
