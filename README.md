@@ -1,83 +1,90 @@
-# Guitar Rig
+# pedanT
 
-A modular guitar pedalboard + amp plugin written in Rust with
-[nih-plug](https://github.com/robbert-vdh/nih-plug). Builds as **VST3** and
-**CLAP** on macOS and Linux, plus an optional standalone app.
+A set of guitar effect plugins written in Rust with
+[nih-plug](https://github.com/robbert-vdh/nih-plug). Each builds as **VST3** and
+**CLAP** on macOS and Linux; chain them in your DAW in any order.
 
-## Modules (v0.1)
+| Plugin            | Controls                                              | Notes |
+|-------------------|-------------------------------------------------------|-------|
+| pedanT Tuner      | Reference (430–450 Hz), Mute                          | YIN pitch detection on a decimated signal; note, octave, cents, Hz |
+| pedanT Distortion | Drive, Tone, Level                                    | Tight HPF + mid hump, asymmetric anti-aliased (ADAA) tanh clipping |
+| pedanT Fuzz       | Fuzz, Bass, Treble, Level                             | Super-Fuzz / FZ-2 style doom fuzz: subtle octave-up, two clipping stages, mid scoop |
+| pedanT Amp        | Gain, Bass, Mid, Treble, Presence, Master, Cabinet    | Two preamp stages, tone stack, power-amp saturation, 4x12 cab sim |
+| pedanT Delay      | Time (20–2000 ms), Feedback, Tone, Mix                | Filtered, softly saturated feedback; smoothed time gives tape-style bends |
+| pedanT Reverb     | Size, Damping, Pre-delay, Mix                         | Freeverb-style (8 combs + 4 allpasses), band-limited wet signal |
+| pedanT EQ         | 24 bands, Output, Gain scale, Delta, Bypass           | Stereo, zero-latency parametric EQ with a spectrum analyzer, see [below](#pedant-eq) |
 
-| Module     | Controls                                              | Notes |
-|------------|-------------------------------------------------------|-------|
-| Tuner      | Reference (430–450 Hz), Mute output                   | YIN pitch detection on a decimated signal; note, octave, cents, Hz |
-| Distortion | Drive, Tone, Level                                    | Tight HPF + mid hump, asymmetric anti-aliased (ADAA) tanh clipping |
-| Amp        | Gain, Bass, Mid, Treble, Presence, Master, Cabinet    | Two preamp stages, tone stack, power-amp saturation, 4x12 cab sim |
-| Delay      | Time (20–2000 ms), Feedback, Tone, Mix                | Filtered, softly saturated feedback; smoothed time gives tape-style bends |
-| Reverb     | Size, Damping, Pre-delay, Mix                         | Freeverb-style (8 combs + 4 allpasses), band-limited wet signal |
+The pedals also have an **On** switch, crossfaded so it doesn't click. All
+parameters are host-automatable. Drag knobs vertically (Shift = fine), scroll to
+nudge, double-click to reset.
 
-Plus global Input/Output gain with peak meters.
+The effects are mono: stereo inputs are averaged and the result is sent to both
+channels. The tuner, the EQ, and any pedal that is switched off keep the signal
+stereo.
 
-## GUI
+## pedanT EQ
 
-- **Pedalboard**: the chain is drawn as pedals connected by patch cables from
-  `IN` to `OUT`. Mini knobs on each pedal show the current settings.
-- **Drag** a pedal to reorder the chain; **click** to edit it; click its
-  **footswitch** to bypass/engage it (crossfaded, so no clicks).
-- **Toolbar**: `+ Module` re-connects a removed module; `◀ Move`, `Move ▶`,
-  `Remove` act on the selected one.
-- **Parameter panel**: knobs for the selected module. Drag vertically (Shift =
-  fine), scroll to nudge, double-click to reset.
+- **Shapes**: Bell, Low/High Shelf, Low/High Cut (6–96 dB/oct), Notch, Band Pass, Tilt Shelf
+- **Magnitude-matched filters**: no "cramping" near Nyquist, still with zero latency
+- **Stereo placement** per band: Stereo, Left, Right, Mid, Side
+- **Analyzer**: pre/post/both (8192-point FFT, 4.5 dB/oct display tilt)
+- **Delta** (listen to output − input), **band solo** (hold to audition),
+  **gain scale** (0–200 % of all band gains)
+- Resizable window (drag the bottom-right corner)
 
-The chain order is saved with the plugin state/session. Every parameter
-(including each module's on/off) is host-automatable.
+| Action on the graph       | Result |
+|---------------------------|--------|
+| Double-click empty space  | New band (low cut near the bottom end, high cut near the top, bell elsewhere) |
+| Right-click empty space   | Add a band of a chosen shape |
+| Drag a node               | Frequency + gain (cut/notch/band-pass: frequency + Q); Shift = fine |
+| Scroll on a node          | Q |
+| Click a node              | Open the band panel |
+| Double-click / Delete key | Remove the band |
+| Right-click a node        | Shape, slope, placement, bypass, delete |
+
+The combined curve shows all bands together, even when some are on L/R/M/S only.
 
 ## Building
 
 Requires a recent stable Rust toolchain.
 
 ```sh
-# Plugin bundles -> target/bundled/Guitar Rig.vst3 and Guitar Rig.clap
-cargo xtask bundle guitar_rig --release
-
-# Standalone app (CoreAudio on macOS, JACK on Linux)
-cargo run --release --features standalone --bin guitar_rig_standalone
-# List options (input device, sample rate, buffer size, ...):
-cargo run --release --features standalone --bin guitar_rig_standalone -- --help
-
-# Tests
+cargo bundle-all                      # all plugins -> target/bundled/
+cargo xtask bundle delay --release    # just one
 cargo test --release
 ```
 
 **Linux** additionally needs X11/OpenGL dev packages, e.g. on Debian/Ubuntu:
-`sudo apt install libx11-xcb-dev libxcursor-dev libxcb-icccm4-dev libxcb-dri2-0-dev libgl-dev libasound2-dev libjack-jackd2-dev`.
+`sudo apt install libx11-xcb-dev libxcursor-dev libxcb-icccm4-dev libxcb-dri2-0-dev libgl-dev`.
 
 ### Installing
 
-- macOS: copy `Guitar Rig.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and
-  `Guitar Rig.clap` to `~/Library/Audio/Plug-Ins/CLAP/`.
-- Linux: `~/.vst3/` and `~/.clap/`.
+```sh
+./install.sh          # build everything and install the VST3s to ~/.vst3
+./install.sh <dir>    # ...or to another folder
+```
+
+On macOS pass `~/Library/Audio/Plug-Ins/VST3`. The CLAP versions stay in
+`target/bundled/`; copy them to `~/.clap/` (macOS:
+`~/Library/Audio/Plug-Ins/CLAP/`) if your DAW prefers those.
 
 ## Architecture
 
 ```
-src/
-  lib.rs           Plugin: I/O, sub-block processing, chain execution, bypass crossfades
-  params.rs        All parameters (IDs are stable — don't rename them)
-  chain.rs         Chain order, packed lock-free into an AtomicU64 shared GUI <-> audio
-  dsp/             filters (biquads), shaper (ADAA tanh), tuner, distortion, amp, delay, reverb
-  editor.rs        egui GUI: pedalboard, toolbar, parameter panels, tuner display
-  editor/widgets.rs  Knob, toggle and meter widgets bound to parameters
+pedal/       Shared: the Effect trait, the Pedal<E> plugin wrapper (I/O, on/off,
+             window), knobs, parameter constructors, filters, ADAA tanh
+plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ is stereo
+             and has its own window, so it doesn't use Pedal<E>
 ```
 
-- The guitar signal is processed in mono (stereo inputs are averaged) and sent
-  to all output channels.
-- The audio thread never locks or allocates; buffers are allocated in
-  `initialize()`. Debug builds enforce this via `assert_process_allocs`.
+The audio thread never locks or allocates; buffers are allocated in `prepare()`.
+Debug builds enforce this via `assert_process_allocs`.
 
-To add a module: add a variant to `ModuleKind`, a params struct to
-`GuitarRigParams`, a DSP struct under `dsp/`, and the match arms in `lib.rs`
-and `editor.rs`.
+To add a plugin, copy a crate in `plugins/`, give it new `CLAP_ID` and `VST3_ID`
+values, and add it to `bundler.toml` and the `bundle-all` alias in
+`.cargo/config.toml`.
 
 ## License
 
-nih-plug's VST3 bindings are GPLv3, so a distributed VST3 build of this plugin
-must be GPLv3 too (see `Cargo.toml`). The CLAP build alone has no such requirement.
+nih-plug's VST3 bindings are GPLv3, so a distributed VST3 build of these plugins
+must be GPLv3 too. The CLAP builds alone have no such requirement.

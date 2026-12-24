@@ -3,10 +3,33 @@
 //! Signal flow: tighten HPF -> mid "hump" pre-emphasis -> drive gain ->
 //! asymmetric ADAA tanh clipper -> DC blocker -> fizz LPF -> tone LPF -> level.
 
-use super::filters::{Biquad, BiquadCoefs};
-use super::shaper::AdaaTanh;
-use crate::params::DistortionParams;
-use nih_plug::util;
+use nih_plug::prelude::*;
+use pedal::egui::{Color32, Ui};
+use pedal::filters::{Biquad, BiquadCoefs};
+use pedal::params::{gain_param, percent_param};
+use pedal::shaper::AdaaTanh;
+use pedal::widgets::knob;
+use pedal::{Effect, Pedal};
+
+#[derive(Params)]
+pub struct DistortionParams {
+    #[id = "drive"]
+    drive: FloatParam,
+    #[id = "tone"]
+    tone: FloatParam,
+    #[id = "level"]
+    level: FloatParam,
+}
+
+impl Default for DistortionParams {
+    fn default() -> Self {
+        Self {
+            drive: percent_param("Drive", 0.5, 1.0),
+            tone: percent_param("Tone", 0.5, 1.0),
+            level: gain_param("Level", -6.0, -30.0, 12.0),
+        }
+    }
+}
 
 const BIAS: f32 = 0.2;
 
@@ -22,8 +45,18 @@ pub struct Distortion {
     bias_offset: f32,
 }
 
-impl Distortion {
-    pub fn new() -> Self {
+impl Effect for Distortion {
+    type Params = DistortionParams;
+
+    const NAME: &'static str = "pedanT Distortion";
+    const CLAP_ID: &'static str = "com.andrewluzan.pedant.distortion";
+    const VST3_ID: [u8; 16] = *b"pedanTDistortion";
+    const CLAP_FEATURE: ClapFeature = ClapFeature::Distortion;
+    const VST3_CATEGORY: Vst3SubCategory = Vst3SubCategory::Distortion;
+    const ACCENT: Color32 = Color32::from_rgb(222, 112, 32);
+    const WINDOW_WIDTH: u32 = 320;
+
+    fn new(_: &DistortionParams) -> Self {
         Self {
             sr: 48_000.0,
             tighten: Biquad::default(),
@@ -37,7 +70,7 @@ impl Distortion {
         }
     }
 
-    pub fn prepare(&mut self, sr: f32) {
+    fn prepare(&mut self, sr: f32) {
         self.sr = sr;
         self.tighten.coefs = BiquadCoefs::highpass(sr, 140.0, 0.707);
         self.hump.coefs = BiquadCoefs::peaking(sr, 800.0, 0.8, 7.0);
@@ -47,7 +80,7 @@ impl Distortion {
         self.reset();
     }
 
-    pub fn reset(&mut self) {
+    fn reset(&mut self) {
         self.tighten.reset();
         self.hump.reset();
         self.clipper.reset();
@@ -56,7 +89,7 @@ impl Distortion {
         self.tone.reset();
     }
 
-    pub fn process(&mut self, p: &DistortionParams, buf: &mut [f32]) {
+    fn process(&mut self, p: &DistortionParams, buf: &mut [f32]) {
         let n = buf.len() as u32;
         let tone = p.tone.smoothed.next_step(n);
         if (tone - self.last_tone).abs() > 1.0e-4 {
@@ -81,10 +114,28 @@ impl Distortion {
             *s = x * level;
         }
     }
+
+    fn panel(ui: &mut Ui, setter: &ParamSetter, p: &DistortionParams) {
+        ui.horizontal(|ui| {
+            for param in [&p.drive, &p.tone, &p.level] {
+                knob(ui, setter, param, 72.0, Self::ACCENT);
+            }
+        });
+    }
 }
 
-impl Default for Distortion {
-    fn default() -> Self {
-        Self::new()
+nih_export_clap!(Pedal<Distortion>);
+nih_export_vst3!(Pedal<Distortion>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pedal::testing;
+
+    #[test]
+    fn stays_bounded_at_extreme_settings() {
+        let p = testing::params::<Distortion>();
+        p.drive.smoothed.reset(1.0);
+        testing::assert_bounded::<Distortion>(&p, 4.0);
     }
 }

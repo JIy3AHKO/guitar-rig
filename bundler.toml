@@ -1,2 +1,20 @@
-[guitar_rig]
-name = "Guitar Rig"
+[tuner]
+name = "pedanT Tuner"
+
+[distortion]
+name = "pedanT Distortion"
+
+[fuzz]
+name = "pedanT Fuzz"
+
+[amp]
+name = "pedanT Amp"
+
+[delay]
+name = "pedanT Delay"
+
+[reverb]
+name = "pedanT Reverb"
+
+[eq]
+name = "pedanT EQ"

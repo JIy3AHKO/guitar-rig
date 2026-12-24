@@ -1,0 +1,9 @@
+[package]
+name = "pedal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nih_plug.workspace = true
+nih_plug_egui.workspace = true

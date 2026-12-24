@@ -1,8 +1,37 @@
 //! Freeverb-style algorithmic reverb (8 damped combs + 4 allpasses) with
 //! pre-delay and wet-signal band limiting tuned for guitar.
 
-use super::filters::{undenormal, Biquad, BiquadCoefs};
-use crate::params::ReverbParams;
+use nih_plug::prelude::*;
+use pedal::egui::{Color32, Ui};
+use pedal::filters::{undenormal, Biquad, BiquadCoefs};
+use pedal::params::percent_param;
+use pedal::widgets::knob;
+use pedal::{Effect, Pedal};
+
+#[derive(Params)]
+pub struct ReverbParams {
+    #[id = "size"]
+    size: FloatParam,
+    #[id = "damping"]
+    damping: FloatParam,
+    #[id = "predelay"]
+    predelay_ms: FloatParam,
+    #[id = "mix"]
+    mix: FloatParam,
+}
+
+impl Default for ReverbParams {
+    fn default() -> Self {
+        Self {
+            size: percent_param("Size", 0.6, 1.0),
+            damping: percent_param("Damping", 0.4, 1.0),
+            predelay_ms: FloatParam::new("Pre-delay", 15.0, FloatRange::Linear { min: 0.0, max: 150.0 })
+                .with_unit(" ms")
+                .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            mix: percent_param("Mix", 0.25, 1.0),
+        }
+    }
+}
 
 // Classic Freeverb tunings at 44.1 kHz.
 const COMB_TUNINGS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
@@ -78,8 +107,18 @@ pub struct Reverb {
     wet_lpf: Biquad,
 }
 
-impl Reverb {
-    pub fn new() -> Self {
+impl Effect for Reverb {
+    type Params = ReverbParams;
+
+    const NAME: &'static str = "pedanT Reverb";
+    const CLAP_ID: &'static str = "com.andrewluzan.pedant.reverb";
+    const VST3_ID: [u8; 16] = *b"pedanTReverb____";
+    const CLAP_FEATURE: ClapFeature = ClapFeature::Reverb;
+    const VST3_CATEGORY: Vst3SubCategory = Vst3SubCategory::Reverb;
+    const ACCENT: Color32 = Color32::from_rgb(126, 74, 176);
+    const WINDOW_WIDTH: u32 = 390;
+
+    fn new(_: &ReverbParams) -> Self {
         Self {
             sr: 48_000.0,
             combs: Vec::new(),
@@ -91,8 +130,7 @@ impl Reverb {
         }
     }
 
-    /// Allocates all delay lines. Must not be called from the audio thread.
-    pub fn prepare(&mut self, sr: f32) {
+    fn prepare(&mut self, sr: f32) {
         self.sr = sr;
         let scale = sr / 44_100.0;
         self.combs = COMB_TUNINGS
@@ -109,7 +147,7 @@ impl Reverb {
         self.reset();
     }
 
-    pub fn reset(&mut self) {
+    fn reset(&mut self) {
         self.combs.iter_mut().for_each(Comb::reset);
         self.allpasses.iter_mut().for_each(Allpass::reset);
         self.predelay.iter_mut().for_each(|s| *s = 0.0);
@@ -118,7 +156,7 @@ impl Reverb {
         self.wet_lpf.reset();
     }
 
-    pub fn process(&mut self, p: &ReverbParams, buf: &mut [f32]) {
+    fn process(&mut self, p: &ReverbParams, buf: &mut [f32]) {
         if self.predelay.is_empty() {
             return;
         }
@@ -155,10 +193,28 @@ impl Reverb {
             *s = dry * (1.0 - mix * 0.5) + wet * mix;
         }
     }
+
+    fn panel(ui: &mut Ui, setter: &ParamSetter, p: &ReverbParams) {
+        ui.horizontal(|ui| {
+            for param in [&p.size, &p.damping, &p.predelay_ms, &p.mix] {
+                knob(ui, setter, param, 72.0, Self::ACCENT);
+            }
+        });
+    }
 }
 
-impl Default for Reverb {
-    fn default() -> Self {
-        Self::new()
+nih_export_clap!(Pedal<Reverb>);
+nih_export_vst3!(Pedal<Reverb>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pedal::testing;
+
+    #[test]
+    fn stays_bounded_at_extreme_settings() {
+        let p = testing::params::<Reverb>();
+        p.size.smoothed.reset(1.0);
+        testing::assert_bounded::<Reverb>(&p, 8.0);
     }
 }

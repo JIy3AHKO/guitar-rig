@@ -2,15 +2,15 @@
 
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{
-    self, epaint::PathStroke, pos2, vec2, Align2, Color32, FontId, Id, Pos2, Rect, Response,
+    self, epaint::PathStroke, pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Response,
     Sense, Shape, Stroke, StrokeKind, Ui,
 };
 use std::f32::consts::PI;
 
-pub const TEXT: Color32 = Color32::from_rgb(225, 225, 230);
+const TEXT: Color32 = Color32::from_rgb(225, 225, 230);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(140, 140, 150);
-pub const KNOB_BG: Color32 = Color32::from_rgb(28, 28, 34);
-pub const TRACK: Color32 = Color32::from_rgb(60, 60, 70);
+const KNOB_BG: Color32 = Color32::from_rgb(28, 28, 34);
+const TRACK: Color32 = Color32::from_rgb(60, 60, 70);
 
 // Screen y points down, so angles increase clockwise. 0.75π is "7:30 o'clock".
 const START_ANGLE: f32 = PI * 0.75;
@@ -31,26 +31,16 @@ fn arc_points(center: Pos2, radius: f32, from: f32, to: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// Draw just the knob graphic (also used for the mini knobs on the pedals).
-pub fn paint_knob(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    normalized: f32,
-    accent: Color32,
-    with_track: bool,
-) {
+fn paint_knob(painter: &egui::Painter, center: Pos2, radius: f32, normalized: f32, accent: Color32) {
     let a0 = knob_angle(0.0);
     let a = knob_angle(normalized);
-    if with_track {
-        let track_r = radius + 5.0;
-        painter.add(Shape::line(
-            arc_points(center, track_r, a0, knob_angle(1.0)),
-            PathStroke::new(3.0, TRACK),
-        ));
-        if normalized > 0.001 {
-            painter.add(Shape::line(arc_points(center, track_r, a0, a), PathStroke::new(3.0, accent)));
-        }
+    let track_r = radius + 5.0;
+    painter.add(Shape::line(
+        arc_points(center, track_r, a0, knob_angle(1.0)),
+        PathStroke::new(3.0, TRACK),
+    ));
+    if normalized > 0.001 {
+        painter.add(Shape::line(arc_points(center, track_r, a0, a), PathStroke::new(3.0, accent)));
     }
     painter.circle_filled(center + vec2(0.0, 1.5), radius, Color32::from_black_alpha(90));
     painter.circle_filled(center, radius, KNOB_BG);
@@ -114,7 +104,7 @@ pub fn knob<P: Param>(
     let center = pos2(rect.center().x, rect.top() + 8.0 + diameter / 2.0);
     let highlight = response.hovered() || response.dragged();
     let color = if highlight { accent.gamma_multiply(1.2) } else { accent };
-    paint_knob(&painter, center, diameter / 2.0 - 4.0, param.unmodulated_normalized_value(), color, true);
+    paint_knob(&painter, center, diameter / 2.0 - 4.0, param.unmodulated_normalized_value(), color);
 
     painter.text(
         pos2(rect.center().x, rect.bottom() - 30.0),
@@ -163,30 +153,4 @@ pub fn toggle(ui: &mut Ui, setter: &ParamSetter, param: &BoolParam, label: &str,
         painter.rect_stroke(rect.expand(2.0), 6.0, Stroke::new(1.0, Color32::from_gray(70)), StrokeKind::Outside);
     }
     response
-}
-
-/// Vertical peak meter with a dB scale from -60 to +6.
-pub fn meter(ui: &mut Ui, peak: f32, height: f32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(8.0, height), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, 2.0, KNOB_BG);
-    let db = util::gain_to_db(peak.max(1.0e-6));
-    let frac = ((db + 60.0) / 66.0).clamp(0.0, 1.0);
-    if frac > 0.0 {
-        let fill = Rect::from_min_max(pos2(rect.left(), rect.bottom() - rect.height() * frac), rect.max);
-        let color = if db > -0.1 {
-            Color32::from_rgb(230, 60, 50)
-        } else if db > -9.0 {
-            Color32::from_rgb(230, 190, 60)
-        } else {
-            Color32::from_rgb(80, 200, 120)
-        };
-        painter.rect_filled(fill, 2.0, color);
-    }
-    response.on_hover_text(format!("{db:.1} dBFS"))
-}
-
-/// Helper for stable per-module widget ids.
-pub fn module_id(name: &str, suffix: &str) -> Id {
-    Id::new(("guitar_rig_module", name, suffix))
 }
