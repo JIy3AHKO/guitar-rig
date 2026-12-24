@@ -6,14 +6,14 @@ use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-mod analyzer;
 mod editor;
 mod filter;
 mod params;
+mod shared;
 
-use analyzer::Shared;
 use filter::{design_solo, BandDesign, Cascade, CascadeState, FilterType, Placement};
 use params::{EqParams, NUM_BANDS};
+use shared::Shared;
 
 /// Coefficients follow smoothed parameters at this granularity.
 const BLOCK: usize = 32;

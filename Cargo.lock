@@ -631,7 +631,7 @@ version = "0.1.0"
 dependencies = [
  "nih_plug",
  "nih_plug_egui",
- "realfft",
+ "pedal",
 ]
 
 [[package]]
@@ -1042,6 +1042,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
+]
+
+[[package]]
+name = "multiband"
+version = "0.1.0"
+dependencies = [
+ "nih_plug",
+ "pedal",
 ]
 
 [[package]]
@@ -1524,6 +1532,7 @@ version = "0.1.0"
 dependencies = [
  "nih_plug",
  "nih_plug_egui",
+ "realfft",
 ]
 
 [[package]]

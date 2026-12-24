@@ -2,7 +2,6 @@
 
 mod graph;
 mod panel;
-mod theme;
 
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{
@@ -13,10 +12,12 @@ use nih_plug_egui::{create_egui_editor, egui::Context};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use crate::analyzer::{Shared, Spectrum};
-use crate::filter::{FilterType, Placement, Slope};
+use crate::filter::{FilterType, Placement, Slope, Trig};
 use crate::params::{AnalyzerMode, EqParams, DISPLAY_RANGES, MAX_GAIN_DB};
-use theme::*;
+use crate::shared::Shared;
+use pedal::analyzer::Spectrum;
+use pedal::graph::{Columns, F_MAX, F_MIN};
+use pedal::theme::{self, *};
 
 const HEADER_H: f32 = 44.0;
 const FOOTER_H: f32 = 38.0;
@@ -31,7 +32,8 @@ pub struct EditorState {
     dragging: Option<usize>,
     menu_pos: Option<Pos2>,
     solo_held: bool,
-    columns: graph::Columns,
+    columns: Columns,
+    trig: Vec<Trig>,
     pre: Spectrum,
     post: Spectrum,
 }
@@ -45,7 +47,8 @@ pub fn create(params: Arc<EqParams>, shared: Arc<Shared>) -> Option<Box<dyn Edit
         dragging: None,
         menu_pos: None,
         solo_held: false,
-        columns: graph::Columns::default(),
+        columns: Columns::default(),
+        trig: Vec::new(),
         pre: Spectrum::default(),
         post: Spectrum::default(),
     };
@@ -76,7 +79,7 @@ pub(crate) fn create_band(
         FilterType::Bell
     });
     set_param(setter, &bp.filter_type, ft);
-    set_param(setter, &bp.freq, freq.clamp(graph::F_MIN, graph::F_MAX));
+    set_param(setter, &bp.freq, freq.clamp(F_MIN, F_MAX));
     set_param(setter, &bp.gain, if ft.has_gain() { gain_db.clamp(-MAX_GAIN_DB, MAX_GAIN_DB) } else { 0.0 });
     set_param(setter, &bp.q, if ft.has_slope() { std::f32::consts::FRAC_1_SQRT_2 } else { 1.0 });
     set_param(setter, &bp.slope, Slope::Db24);

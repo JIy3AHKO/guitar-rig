@@ -7,10 +7,10 @@ use nih_plug_egui::egui::{
 };
 use std::f32::consts::PI;
 
-const TEXT: Color32 = Color32::from_rgb(225, 225, 230);
+pub const TEXT: Color32 = Color32::from_rgb(225, 225, 230);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(140, 140, 150);
 const KNOB_BG: Color32 = Color32::from_rgb(28, 28, 34);
-const TRACK: Color32 = Color32::from_rgb(60, 60, 70);
+pub const TRACK: Color32 = Color32::from_rgb(60, 60, 70);
 
 // Screen y points down, so angles increase clockwise. 0.75π is "7:30 o'clock".
 const START_ANGLE: f32 = PI * 0.75;
@@ -55,10 +55,15 @@ fn paint_knob(painter: &egui::Painter, center: Pos2, radius: f32, normalized: f3
 ///
 /// Drag vertically to change (hold Shift for fine control), scroll to nudge,
 /// double-click to reset to the default.
-pub fn knob<P: Param>(
+pub fn knob<P: Param>(ui: &mut Ui, setter: &ParamSetter, param: &P, diameter: f32, accent: Color32) -> Response {
+    labeled_knob(ui, setter, param, param.name(), diameter, accent)
+}
+
+pub fn labeled_knob<P: Param>(
     ui: &mut Ui,
     setter: &ParamSetter,
     param: &P,
+    label: &str,
     diameter: f32,
     accent: Color32,
 ) -> Response {
@@ -109,7 +114,7 @@ pub fn knob<P: Param>(
     painter.text(
         pos2(rect.center().x, rect.bottom() - 30.0),
         Align2::CENTER_CENTER,
-        param.name(),
+        label,
         FontId::proportional(13.0),
         TEXT,
     );

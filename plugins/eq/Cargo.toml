@@ -10,4 +10,4 @@ crate-type = ["cdylib"]
 [dependencies]
 nih_plug.workspace = true
 nih_plug_egui.workspace = true
-realfft = "3"
+pedal.workspace = true

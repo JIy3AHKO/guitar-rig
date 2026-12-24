@@ -2,6 +2,7 @@
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
+use pedal::graph::format_freq;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -84,14 +85,6 @@ impl BandParams {
             gain_db: self.gain.value() * gain_scale,
             q: self.q.value(),
         }
-    }
-}
-
-pub fn format_freq(v: f32) -> String {
-    if v >= 1000.0 {
-        format!("{:.2} kHz", v / 1000.0)
-    } else {
-        format!("{v:.1} Hz")
     }
 }
 

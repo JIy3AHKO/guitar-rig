@@ -7,10 +7,13 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+pub mod analyzer;
 pub mod filters;
+pub mod graph;
 pub mod params;
 pub mod shaper;
 pub mod testing;
+pub mod theme;
 pub mod widgets;
 
 pub use nih_plug_egui::egui;
@@ -20,10 +23,9 @@ pub use nih_plug_egui::egui;
 const BLOCK: usize = 64;
 /// On/off crossfade time.
 const FADE_SECONDS: f32 = 0.012;
-const WINDOW_HEIGHT: u32 = 230;
 const BG: Color32 = Color32::from_rgb(32, 32, 39);
 
-/// A mono guitar effect. Parameter and plugin IDs are part of saved sessions
+/// A guitar effect. Parameter and plugin IDs are part of saved sessions
 /// and automation, so they must never change once released.
 pub trait Effect: Send + 'static {
     type Params: Params + Default;
@@ -35,12 +37,22 @@ pub trait Effect: Send + 'static {
     const VST3_CATEGORY: Vst3SubCategory;
     const ACCENT: Color32;
     const WINDOW_WIDTH: u32;
+    const WINDOW_HEIGHT: u32 = 230;
 
     fn new(params: &Self::Params) -> Self;
     /// Set the sample rate and clear all state. The only place that may allocate.
     fn prepare(&mut self, sr: f32);
     fn reset(&mut self);
     fn process(&mut self, params: &Self::Params, buf: &mut [f32]);
+    /// Guitar is mono: unless overridden, the channels are averaged and both get
+    /// the result.
+    fn process_stereo(&mut self, params: &Self::Params, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right.iter()) {
+            *l = (*l + *r) / 2.0;
+        }
+        self.process(params, left);
+        right.copy_from_slice(left);
+    }
     /// Whether the output is heard. If not, the input passes through untouched.
     fn audible(_params: &Self::Params) -> bool {
         true
@@ -51,7 +63,6 @@ pub trait Effect: Send + 'static {
 
 #[derive(Params)]
 struct PedalParams<P: Params> {
-    #[persist = "editor-state"]
     editor_state: Arc<EguiState>,
     #[id = "on"]
     enabled: BoolParam,
@@ -70,7 +81,7 @@ pub struct Pedal<E: Effect> {
 impl<E: Effect> Default for Pedal<E> {
     fn default() -> Self {
         let params = Arc::new(PedalParams {
-            editor_state: EguiState::from_size(E::WINDOW_WIDTH, WINDOW_HEIGHT),
+            editor_state: EguiState::from_size(E::WINDOW_WIDTH, E::WINDOW_HEIGHT),
             enabled: BoolParam::new("On", true),
             effect: E::Params::default(),
         });
@@ -98,23 +109,26 @@ impl<E: Effect> Pedal<E> {
                 return;
             }
 
-            // Guitar is mono: fold the input channels down.
-            let mut mono = [0.0f32; BLOCK];
-            let mono = &mut mono[..BLOCK.min(num_samples - start)];
-            for (i, s) in mono.iter_mut().enumerate() {
-                *s = channels.iter().map(|ch| ch[start + i]).sum::<f32>() / channels.len() as f32;
+            let len = BLOCK.min(num_samples - start);
+            let mut wet = [[0.0f32; BLOCK]; 2];
+            for (wet, ch) in wet.iter_mut().zip(channels.iter()) {
+                wet[..len].copy_from_slice(&ch[start..start + len]);
+            }
+            let [left, right] = &mut wet;
+            if channels.len() == 2 {
+                self.effect.process_stereo(&self.params.effect, &mut left[..len], &mut right[..len]);
+            } else {
+                self.effect.process(&self.params.effect, &mut left[..len]);
             }
 
-            self.effect.process(&self.params.effect, mono);
-
-            for (i, wet) in mono.iter().enumerate() {
+            for i in 0..len {
                 self.mix = if target > self.mix {
                     (self.mix + self.mix_step).min(target)
                 } else {
                     (self.mix - self.mix_step).max(target)
                 };
-                for ch in channels.iter_mut() {
-                    let y = ch[start + i] * (1.0 - self.mix) + wet * self.mix;
+                for (ch, wet) in channels.iter_mut().zip(&wet) {
+                    let y = ch[start + i] * (1.0 - self.mix) + wet[i] * self.mix;
                     // Guard against NaN/inf ever reaching the host.
                     ch[start + i] = if y.is_finite() { y } else { 0.0 };
                 }

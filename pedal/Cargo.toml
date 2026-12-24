@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 nih_plug.workspace = true
 nih_plug_egui.workspace = true
+realfft = "3"

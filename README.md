@@ -13,14 +13,15 @@ A set of guitar effect plugins written in Rust with
 | pedanT Delay      | Time (20–2000 ms), Feedback, Tone, Mix                | Filtered, softly saturated feedback; smoothed time gives tape-style bends |
 | pedanT Reverb     | Size, Damping, Pre-delay, Mix                         | Freeverb-style (8 combs + 4 allpasses), band-limited wet signal |
 | pedanT EQ         | 24 bands, Output, Gain scale, Delta, Bypass           | Stereo, zero-latency parametric EQ with a spectrum analyzer, see [below](#pedant-eq) |
+| pedanT Multiband  | Per band: Threshold, Ratio, Gain, Attack, Release; two crossovers | Stereo three-band compressor that shows what it does to the spectrum, see [below](#pedant-multiband) |
 
 The pedals also have an **On** switch, crossfaded so it doesn't click. All
 parameters are host-automatable. Drag knobs vertically (Shift = fine), scroll to
 nudge, double-click to reset.
 
 The effects are mono: stereo inputs are averaged and the result is sent to both
-channels. The tuner, the EQ, and any pedal that is switched off keep the signal
-stereo.
+channels. The tuner, the EQ, the multiband compressor, and any pedal that is
+switched off keep the signal stereo.
 
 ## pedanT EQ
 
@@ -43,6 +44,13 @@ stereo.
 | Right-click a node        | Shape, slope, placement, bypass, delete |
 
 The combined curve shows all bands together, even when some are on L/R/M/S only.
+
+## pedanT Multiband
+
+The graph shows the spectrum before (blue line) and after (white area), and the
+gain applied right now at each frequency (cream curve). Drag the vertical lines
+to move the crossovers and the nodes to set each band's gain; Shift = fine,
+double-click to reset.
 
 ## Building
 
@@ -72,7 +80,8 @@ On macOS pass `~/Library/Audio/Plug-Ins/VST3`. The CLAP versions stay in
 
 ```
 pedal/       Shared: the Effect trait, the Pedal<E> plugin wrapper (I/O, on/off,
-             window), knobs, parameter constructors, filters, ADAA tanh
+             window), knobs, frequency graph, spectrum analyzer, parameter constructors,
+             filters, ADAA tanh
 plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ is stereo
              and has its own window, so it doesn't use Pedal<E>
 ```

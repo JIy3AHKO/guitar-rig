@@ -8,7 +8,8 @@ use nih_plug_egui::egui::{
 use std::f32::consts::PI;
 use std::sync::atomic::Ordering;
 
-use super::theme::*;
+use pedal::theme::*;
+
 use super::{remove_band, set_param, EditorState};
 use crate::filter::{FilterType, Placement, Slope};
 
