@@ -14,7 +14,7 @@ A set of guitar effect plugins, a sampler and a synthesizer, written in Rust wit
 | pedanT Reverb     | Size, Damping, Pre-delay, Mix                         | Freeverb-style (8 combs + 4 allpasses), band-limited wet signal |
 | pedanT EQ         | 24 bands, Output, Gain scale, Delta, Bypass           | Stereo, zero-latency parametric EQ with a spectrum analyzer, see [below](#pedant-eq) |
 | pedanT Multiband  | Per band: Threshold, Ratio, Gain, Attack, Release; two crossovers | Stereo three-band compressor that shows what it does to the spectrum, see [below](#pedant-multiband) |
-| pedanT Sampler    | Mode, Start, Loop, End, Crossfade, Root, Tune, ADSR, Gain | Instrument: plays an audio file with MIDI notes, see [below](#pedant-sampler) |
+| pedanT Sampler    | Mode, Start, Loop, End, Crossfade, Level, Root, Tune, Stretch, ADSR, Gain | Instrument: plays an audio file with MIDI notes, see [below](#pedant-sampler) |
 | pedanT Synth      | 3 oscillators, 2 filters, inserts, 4 envelopes, 4 LFOs / step sequencers, 8 macros, 2 FX, EQ | Instrument: wavetable synthesizer in which nearly every knob can be modulated, see [below](#pedant-synth) |
 
 The pedals also have an **On** switch, crossfaded so it doesn't click. All
@@ -34,6 +34,10 @@ file, not the audio.
 
 Presets are files, so you can rename, delete and share them in
 `~/.local/share/pedanT/` (macOS: `~/Library/Application Support/pedanT/`).
+
+The synth comes with 16: gliding hip-hop leads, basses, pads and 80s sounds. Saving
+under the name of one of them replaces it; delete your file to get it back. They are
+in `plugins/synth/presets/`, listed in `src/factory.rs`.
 
 ## pedanT EQ
 
@@ -73,7 +77,14 @@ to 5 minutes. If it's a single note, the root key and tuning are detected.
   the shaded part while the key is held
 - Drag the markers on the waveform; Shift = fine, double-click to reset. The loop
   start snaps to where the wave matches the end, and **Crossfade** blends the seam
-- The level of a single note is evened out inside the loop, so its decay doesn't pulse
+- Scroll on the waveform to zoom, drag it (or Shift-scroll) to move along,
+  double-click to see it all
+- **Detect root** sets the root key and tuning to the note between Start and End, for
+  files with many samples
+- **Level** keeps the loop as loud as it starts, so that a decaying note doesn't pulse.
+  It's turned on when a single note is detected; turn it off for rhythms. If a very
+  short loop still adds a tone of its own, raise **Crossfade**
+- **Stretch** makes the sample last 25–400 % as long, at the same pitch
 - 16 voices, velocity, pitch bend (±2 semitones), sustain pedal
 - Band-limited resampling: high notes don't alias
 

@@ -11,8 +11,8 @@ use symphonia::core::formats::TrackType;
 use symphonia::core::io::MediaSourceStream;
 
 pub const EXTENSIONS: [&str; 6] = ["wav", "aif", "aiff", "flac", "mp3", "ogg"];
-/// How many parts the waveform is drawn with.
-pub const COLUMNS: usize = 728;
+/// How many frames share one entry in `peaks`.
+const PEAK_FRAMES: usize = 256;
 const MAX_SECONDS: usize = 300;
 /// The level is measured this often, over a window of `LEVEL_WINDOW` steps.
 const LEVEL_STEP_SECONDS: f32 = 0.005;
@@ -49,10 +49,10 @@ pub struct Sample {
     octaves: Vec<Vec<Frame>>,
     /// The detected pitch as a fractional MIDI note.
     pub note: Option<f32>,
-    /// The level of a single note as it goes on, otherwise empty.
+    /// The level as the sample goes on.
     levels: Vec<f32>,
-    /// The lowest and highest value in each column of the waveform.
-    pub overview: Vec<(f32, f32)>,
+    /// The lowest and highest value in each `PEAK_FRAMES`, to draw long parts fast.
+    peaks: Vec<[f32; 2]>,
 }
 
 impl Sample {
@@ -62,25 +62,28 @@ impl Sample {
     }
 
     pub fn new(audio: Vec<Frame>, sr: f32) -> Self {
-        let overview = (0..COLUMNS)
-            .map(|c| {
-                let start = c * audio.len() / COLUMNS;
-                let end = ((c + 1) * audio.len() / COLUMNS).max(start + 1).min(audio.len());
-                audio[start..end].iter().flatten().fold((0.0f32, 0.0f32), |(lo, hi), &x| (lo.min(x), hi.max(x)))
-            })
-            .collect();
+        let peaks = audio.chunks(PEAK_FRAMES).map(extremes).collect();
+        let levels = measure_levels(&audio, sr);
         let mut octaves = vec![audio];
         while let Some(last) = octaves.last().filter(|last| last.len() > 2 * ZERO_CROSSINGS) {
             octaves.push((0..last.len() / 2).map(|i| interpolate(last, 2.0 * i as f64, 2.0)).collect());
         }
-        let note = detect_note(&octaves, sr);
-        let levels = if note.is_some() { measure_levels(&octaves[0], sr) } else { Vec::new() };
-        Self { path: PathBuf::new(), sr, octaves, note, levels, overview }
+        let mut sample = Self { sr, octaves, peaks, levels, ..Self::default() };
+        sample.note = sample.detect_note(0.0, 1.0);
+        sample
     }
 
     /// Length in frames.
     pub fn len(&self) -> usize {
         self.octaves.first().map_or(0, Vec::len)
+    }
+
+    /// The lowest and highest value between two positions in frames, or 0.
+    pub fn extremes(&self, from: f64, to: f64) -> [f32; 2] {
+        let (items, size) =
+            if to - from < PEAK_FRAMES as f64 { (&self.octaves[0], 1.0) } else { (&self.peaks, PEAK_FRAMES as f64) };
+        let first = ((from / size) as usize).min(items.len() - 1);
+        extremes(&items[first..((to / size) as usize).clamp(first + 1, items.len())])
     }
 
     /// The audio at `pos` (in frames) when played `speed` times as fast as
@@ -91,13 +94,22 @@ impl Sample {
         interpolate(&self.octaves[octave], pos / scale as f64, speed / scale)
     }
 
-    /// The level around `pos`, for evening out a loop. Always the same if the
-    /// sample isn't a single note: a rhythm should keep its dynamics.
-    pub fn level(&self, pos: f64) -> f32 {
-        let Some(last) = self.levels.len().checked_sub(1) else { return 1.0 };
-        let x = (pos as f32 / (LEVEL_STEP_SECONDS * self.sr)).clamp(0.0, last as f32);
-        let (a, b) = (self.levels[x as usize], self.levels[(x as usize + 1).min(last)]);
-        a + (b - a) * x.fract()
+    /// The level around `pos`, regardless of what comes after `end`.
+    pub fn level(&self, pos: f64, end: f64) -> f32 {
+        let step = (LEVEL_STEP_SECONDS * self.sr) as f64;
+        let level = |pos: f64| {
+            let last = self.levels.len() - 1;
+            let x = (pos / step).clamp(0.0, last as f64);
+            let (a, b) = (self.levels[x as usize], self.levels[(x as usize + 1).min(last)]);
+            a + (b - a) * x.fract() as f32
+        };
+        // Closer to the end than this, it's assumed to go on changing as it did.
+        let measurable = end - step * LEVEL_WINDOW as f64 / 2.0;
+        if pos > measurable {
+            level(measurable).powi(2) / level(2.0 * measurable - pos)
+        } else {
+            level(pos)
+        }
     }
 
     /// The loop start near `start` where the audio best continues what comes
@@ -115,24 +127,64 @@ impl Sample {
         // Stays away from the end: a loop of no length would match perfectly.
         let reach = window.min((end_frame - start_frame) / 2);
         let before_end = &audio[end_frame - window..end_frame];
-        let similarity = |frame: usize| {
-            let before_start = &audio[frame - window..frame];
-            let (mut product, mut energy) = (0.0, 1.0e-9);
-            for (a, b) in before_start.iter().zip(before_end) {
-                product += a[0] * b[0] + a[1] * b[1];
-                energy += a[0] * a[0] + a[1] * a[1];
-            }
-            product / energy.sqrt()
-        };
         ((start_frame - reach).max(window)..=start_frame + reach)
-            .map(|frame| (similarity(frame), frame))
+            .map(|frame| (similarity(&audio[frame - window..frame], before_end), frame))
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map_or(start, |(_, frame)| (frame as f64 / audio.len() as f64) as f32)
     }
+
+    /// The pitch between two fractions of the sample, if that's mostly a single note.
+    pub fn detect_note(&self, start: f32, end: f32) -> Option<f32> {
+        // The detector's range is right at about 24 kHz.
+        let octave = (self.sr / 24_000.0).log2().round().max(0.0) as usize;
+        let audio = self.octaves.get(octave)?;
+        let to_frame = |x: f32| (x as f64 * audio.len() as f64) as usize;
+        let audio = audio.get(to_frame(start)..to_frame(end))?;
+        let rate = self.sr / (1 << octave) as f32;
+        let last = audio.len().checked_sub(FRAME_LEN)?;
+
+        let mut diff = [0.0; FRAME_LEN];
+        let mut notes: Vec<f32> = (0..=last)
+            .step_by((last / 50).max(FRAME_LEN / 4))
+            .filter_map(|start| {
+                let frame: Vec<f32> = audio[start..start + FRAME_LEN].iter().map(|f| (f[0] + f[1]) / 2.0).collect();
+                detect_pitch(&frame, &mut diff, rate, 25.0, 2500.0)
+            })
+            .map(|freq| 69.0 + 12.0 * (freq / 440.0).log2())
+            .collect();
+        notes.sort_by(f32::total_cmp);
+        let median = *notes.get(notes.len() / 2)?;
+        let agreeing = notes.iter().filter(|&note| (note - median).abs() < 0.5).count();
+        (agreeing * 2 > notes.len()).then_some(median)
+    }
+}
+
+fn extremes(audio: &[Frame]) -> [f32; 2] {
+    audio.iter().flatten().fold([0.0; 2], |[low, high], &x| [low.min(x), high.max(x)])
+}
+
+/// 1 if one is a louder copy of the other, 0 if they have nothing in common.
+pub fn similarity(a: &[Frame], b: &[Frame]) -> f32 {
+    // Summed in lanes, which the compiler turns into SIMD: this is most of the work of stretching.
+    const LANES: usize = 8;
+    let (mut product, mut energy_a, mut energy_b) = ([0.0; LANES], [0.0; LANES], [0.0; LANES]);
+    for (a, b) in a.as_flattened().chunks_exact(LANES).zip(b.as_flattened().chunks_exact(LANES)) {
+        for i in 0..LANES {
+            product[i] += a[i] * b[i];
+            energy_a[i] += a[i] * a[i];
+            energy_b[i] += b[i] * b[i];
+        }
+    }
+    let sum = |lanes: [f32; LANES]| lanes.iter().sum::<f32>();
+    sum(product) / (sum(energy_a) * sum(energy_b) + 1.0e-18).sqrt()
 }
 
 /// Reads between the frames of `audio`, low-passed to suit `speed`.
 fn interpolate(audio: &[Frame], pos: f64, speed: f32) -> Frame {
+    if speed <= 1.0 && pos >= 0.0 && pos.fract() == 0.0 {
+        // The kernel is 0 at all other frames.
+        return audio.get(pos as usize).copied().unwrap_or_default();
+    }
     let step = 1.0 / speed.max(1.0);
     let reach = (ZERO_CROSSINGS as f32 / step) as f64;
     let first = (pos - reach).ceil().max(0.0) as usize;
@@ -188,44 +240,20 @@ fn decode(path: &Path) -> Result<(Vec<Frame>, f32), Box<dyn Error>> {
 /// RMS, never quite 0, over Hann windows centred on each step.
 fn measure_levels(audio: &[Frame], sr: f32) -> Vec<f32> {
     let step = LEVEL_STEP_SECONDS * sr;
-    let reach = step * LEVEL_WINDOW as f32 / 2.0;
+    let reach = (step * LEVEL_WINDOW as f32 / 2.0) as usize;
+    let window: Vec<f32> = (0..2 * reach).map(|i| 1.0 - (PI * i as f32 / reach as f32).cos()).collect();
     (0..=(audio.len() as f32 / step) as usize)
         .map(|i| {
-            let center = i as f32 * step;
-            let first = (center - reach).max(0.0) as usize;
-            let last = ((center + reach) as usize).min(audio.len());
+            let center = (i as f32 * step) as usize;
+            let first = center.saturating_sub(reach);
             let (mut energy, mut total) = (0.0, 0.0);
-            for (j, frame) in audio.iter().enumerate().take(last).skip(first) {
-                let weight = 1.0 + (PI * (j as f32 - center) / reach).cos();
+            for (frame, weight) in audio[first..].iter().zip(&window[first + reach - center..]) {
                 energy += weight * (frame[0] * frame[0] + frame[1] * frame[1]);
                 total += weight;
             }
             (energy / total.max(1.0e-6)).sqrt().max(1.0e-6)
         })
         .collect()
-}
-
-/// The pitch of a sample that is mostly a single note.
-fn detect_note(octaves: &[Vec<Frame>], sr: f32) -> Option<f32> {
-    // The detector's range is right at about 24 kHz.
-    let octave = (sr / 24_000.0).log2().round().max(0.0) as usize;
-    let audio = octaves.get(octave)?;
-    let rate = sr / (1 << octave) as f32;
-    let last = audio.len().checked_sub(FRAME_LEN)?;
-
-    let mut diff = [0.0; FRAME_LEN];
-    let mut notes: Vec<f32> = (0..=last)
-        .step_by((last / 50).max(FRAME_LEN / 4))
-        .filter_map(|start| {
-            let frame: Vec<f32> = audio[start..start + FRAME_LEN].iter().map(|f| (f[0] + f[1]) / 2.0).collect();
-            detect_pitch(&frame, &mut diff, rate, 25.0, 2500.0)
-        })
-        .map(|freq| 69.0 + 12.0 * (freq / 440.0).log2())
-        .collect();
-    notes.sort_by(f32::total_cmp);
-    let median = *notes.get(notes.len() / 2)?;
-    let agreeing = notes.iter().filter(|&note| (note - median).abs() < 0.5).count();
-    (agreeing * 2 > notes.len()).then_some(median)
 }
 
 #[cfg(test)]
@@ -254,6 +282,36 @@ mod tests {
             let freq = 440.0 * 2f32.powf((note - 69.0) / 12.0);
             let detected = Sample::new(tone(freq, 1.0), SR).note.unwrap();
             assert!((detected - note).abs() < 0.05, "{note} detected as {detected}");
+        }
+    }
+
+    #[test]
+    fn detects_the_note_of_a_region() {
+        let audio = [220.0, 330.0, 440.0].map(|freq| tone(freq, 1.0)).concat();
+        let sample = Sample::new(audio, SR);
+        assert_eq!(sample.note, None);
+        for (start, end, note) in [(0.0, 0.33, 57.0), (0.34, 0.66, 64.02), (0.67, 1.0, 69.0)] {
+            assert!((sample.detect_note(start, end).unwrap() - note).abs() < 0.05);
+        }
+        for (start, end) in [(0.5, 0.5), (0.5, 0.501), (0.9, 0.1)] {
+            assert_eq!(sample.detect_note(start, end), None);
+        }
+    }
+
+    #[test]
+    fn extremes_of_long_and_short_parts() {
+        let mut audio = vec![[0.0; 2]; 10_000];
+        audio[5000] = [0.5, -0.25];
+        let sample = Sample::new(audio, SR);
+        for (from, to, expected) in [
+            (0.0, 10_000.0, [-0.25, 0.5]),
+            (0.0, 4000.0, [0.0; 2]),
+            (5000.0, 5001.0, [-0.25, 0.5]),
+            (5000.2, 5000.4, [-0.25, 0.5]),
+            (5001.0, 5002.0, [0.0; 2]),
+            (10_000.0, 10_000.0, [0.0; 2]),
+        ] {
+            assert_eq!(sample.extremes(from, to), expected, "{from}..{to}");
         }
     }
 

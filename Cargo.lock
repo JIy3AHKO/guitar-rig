@@ -2229,6 +2229,7 @@ dependencies = [
  "nih_plug_egui",
  "pedal",
  "realfft",
+ "serde_json",
 ]
 
 [[package]]

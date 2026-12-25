@@ -44,11 +44,17 @@ pub struct SamplerParams {
     end: FloatParam,
     #[id = "crossfade"]
     crossfade: FloatParam,
+    /// Whether the loop is kept at the level it starts with.
+    #[id = "level"]
+    level: BoolParam,
     /// The key that plays the sample at its original speed.
     #[id = "root"]
     root: IntParam,
     #[id = "tune"]
     tune: FloatParam,
+    /// How many times longer the sample takes than its pitch would make it.
+    #[id = "stretch"]
+    stretch: FloatParam,
     #[id = "attack"]
     attack: FloatParam,
     #[id = "decay"]
@@ -77,12 +83,21 @@ impl Default for SamplerParams {
             loop_start: percent_param("Loop Start", 0.5, 1.0),
             end: percent_param("End", 1.0, 1.0),
             crossfade: percent_param("Crossfade", 0.2, 1.0),
+            level: BoolParam::new("Level Loop", true),
             root: IntParam::new("Root", 60, IntRange::Linear { min: 0, max: 127 })
                 .with_value_to_string(formatters::v2s_i32_note_formatter())
                 .with_string_to_value(formatters::s2v_i32_note_formatter()),
             tune: FloatParam::new("Tune", 0.0, FloatRange::Linear { min: -100.0, max: 100.0 })
                 .with_unit(" ct")
                 .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            stretch: FloatParam::new(
+                "Stretch",
+                1.0,
+                FloatRange::SymmetricalSkewed { min: 0.25, max: 4.0, factor: 1.0, center: 1.0 },
+            )
+            .with_unit("%")
+            .with_value_to_string(formatters::v2s_f32_percentage(0))
+            .with_string_to_value(formatters::s2v_f32_percentage()),
             attack: time("Attack", 1.0),
             decay: time("Decay", 1000.0),
             sustain: percent_param("Sustain", 1.0, 1.0),

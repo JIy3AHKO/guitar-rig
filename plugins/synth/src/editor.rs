@@ -13,6 +13,7 @@ use pedal::widgets::{edit, paint_arc, paint_knob};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use crate::factory::FACTORY;
 use crate::modulation::{division, Source, StepShape};
 use crate::params::*;
 use crate::voice::warp;
@@ -50,7 +51,8 @@ struct Cx<'a> {
 }
 
 pub fn create(params: Arc<SynthParams>, monitor: Arc<Monitor>) -> Option<Box<dyn Editor>> {
-    let state = EditorState { params: params.clone(), monitor, presets: Presets::new("pedanT Synth", &[]), tab: Tab::Env(0) };
+    let presets = Presets::new("pedanT Synth", &[]).with_factory(FACTORY);
+    let state = EditorState { params: params.clone(), monitor, presets, tab: Tab::Env(0) };
     create_egui_editor(params.editor_state.clone(), state, |ctx, _| theme::apply(ctx), draw)
 }
 

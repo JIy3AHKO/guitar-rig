@@ -12,6 +12,8 @@ const MENU_WIDTH: f32 = 200.0;
 pub struct Presets {
     folder: PathBuf,
     fields: &'static [&'static str],
+    /// Names and contents of those that come with the plugin.
+    factory: &'static [(&'static str, &'static str)],
     /// The one that was chosen or saved last.
     current: String,
     /// What is typed as the name to save as.
@@ -29,7 +31,11 @@ impl Presets {
             env::var_os("XDG_DATA_HOME").map_or(home.join(".local/share"), PathBuf::from)
         };
         let folder = data.join("pedanT").join(plugin.trim_start_matches("pedanT "));
-        Self { folder, fields, current: String::new(), name: String::new(), error: String::new() }
+        Self { folder, fields, factory: &[], current: String::new(), name: String::new(), error: String::new() }
+    }
+
+    pub fn with_factory(self, factory: &'static [(&'static str, &'static str)]) -> Self {
+        Self { factory, ..self }
     }
 
     /// The button that opens the menu. Returns whether a preset was loaded.
@@ -102,8 +108,10 @@ impl Presets {
         let mut names: Vec<String> = files
             .filter(|path| path.extension().is_some_and(|e| e == "json"))
             .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
+            .chain(self.factory.iter().map(|(name, _)| (*name).to_owned()))
             .collect();
-        names.sort_by_key(|name| name.to_lowercase());
+        names.sort_by_key(|name| (name.to_lowercase(), name.clone()));
+        names.dedup();
         names
     }
 
@@ -112,8 +120,11 @@ impl Presets {
         fs::write(self.path(&self.name), serde_json::to_string_pretty(&self.capture(params))?)
     }
 
+    /// A file replaces the factory preset of the same name.
     fn load(&self, name: &str) -> io::Result<Map<String, Value>> {
-        Ok(serde_json::from_slice(&fs::read(self.path(name))?)?)
+        let factory = self.factory.iter().find(|(n, _)| *n == name).map(|(_, preset)| (*preset).to_owned());
+        let preset = fs::read_to_string(self.path(name)).or_else(|error| factory.ok_or(error))?;
+        Ok(serde_json::from_str(&preset)?)
     }
 
     /// Plain values by ID, so that ranges can change. The choices of an enum are saved by name.
@@ -265,6 +276,18 @@ mod tests {
         // Neither the bypass switch nor how the window looks.
         assert_eq!(changes.len(), 4);
         assert_eq!((params.sample.lock().unwrap().as_str(), *params.zoom.lock().unwrap()), ("/tmp/kick.wav", 1.0));
+    }
+
+    #[test]
+    fn a_file_replaces_the_factory_preset_of_its_name() {
+        let mut presets = presets("factory").with_factory(&[("b", r#"{ "count": 7 }"#), ("a", "{}")]);
+        assert_eq!(presets.names(), ["a", "b"]);
+        assert_eq!(presets.load("b").unwrap()["count"], 7);
+        presets.name = "b".to_owned();
+        presets.save(&TestParams::new(100.0, 42, false, Shape::Sine, "")).unwrap();
+        let loaded = (presets.names(), presets.load("b").unwrap()["count"].clone());
+        fs::remove_dir_all(&presets.folder).unwrap();
+        assert_eq!(loaded, (vec!["a".to_owned(), "b".to_owned()], 42.0.into()));
     }
 
     #[test]

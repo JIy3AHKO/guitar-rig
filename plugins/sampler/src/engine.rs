@@ -3,7 +3,7 @@
 use nih_plug::prelude::*;
 use std::sync::Arc;
 
-use crate::sample::{Frame, Sample};
+use crate::sample::{similarity, Frame, Sample};
 use crate::{Mode, SamplerParams};
 
 const POLYPHONY: usize = 16;
@@ -17,6 +17,18 @@ const MIN_LENGTH: f64 = 16.0;
 const BEND_SEMITONES: f32 = 2.0;
 /// How much the level may be changed to stay the same in a loop.
 const MAX_LEVELING: f32 = 8.0;
+
+/// To be stretched, the sample is still read at the speed of its pitch, but with a
+/// jump whenever that's too far from where it should be. Each jump goes to where the
+/// wave continues in the most similar way. That's compared at about this rate, and
+/// the lengths below are in steps of it.
+const COMPARE_RATE: f32 = 6000.0;
+/// Length of what is compared, and of the crossfade from one place to the other.
+const JUMP_FADE: usize = 128;
+/// How many places are compared: the lowest pitch has a period of this.
+const JUMP_CHOICES: usize = 150;
+/// More than `JUMP_CHOICES`, so that staying in place isn't a choice.
+const MAX_DRIFT: usize = 180;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Stage {
@@ -42,6 +54,14 @@ struct Voice {
     age: u64,
     /// In frames of the sample.
     pos: f64,
+    /// Where `pos` should be. The two only differ when stretched.
+    target: f64,
+    /// Where the last jump was from: it goes on from there while it fades out.
+    old_pos: f64,
+    /// Frames until the end of that fade.
+    fading: f64,
+    /// Of the wave at both ends of the jump.
+    similarity: f32,
 }
 
 /// Envelope settings, per sample: a step for the attack, otherwise factors.
@@ -61,8 +81,13 @@ pub struct Region {
     /// Length of the crossfade before `end`.
     pub fade: f64,
     looped: bool,
-    /// The level at the loop start, which the whole loop is brought to.
-    level: f32,
+    /// The level at the loop start, if the whole loop is to be brought to it.
+    level: Option<f32>,
+    /// Of the wave at both ends of the crossfade.
+    similarity: f32,
+    stretch: f32,
+    /// Frames per step of `COMPARE_RATE`.
+    step: f64,
 }
 
 impl Region {
@@ -74,13 +99,85 @@ impl Region {
         // It fades to what comes before the loop start.
         let fade = ((end - loop_start) * p.crossfade.value() as f64).min(loop_start);
         let looped = p.mode.value() == Mode::Loop;
-        Self { start, loop_start, end, fade, looped, level: sample.level(loop_start) }
+        let level = p.level.value().then(|| sample.level(loop_start, end));
+        let step = (sample.sr / COMPARE_RATE).log2().round().exp2().max(1.0) as f64;
+        let similarity = if looped && fade > 0.0 {
+            // Around the middle of the fade, but not past the end.
+            let compared = JUMP_FADE as f64 * step;
+            let from = end - ((fade + compared) / 2.0).max(compared);
+            let excerpt = |from| std::array::from_fn::<_, JUMP_FADE, _>(|i| sample.read(from + i as f64 * step, step as f32));
+            similarity(&excerpt(from), &excerpt(from - (end - loop_start)))
+        } else {
+            1.0
+        };
+        Self { start, loop_start, end, fade, looped, level, similarity, stretch: p.stretch.value(), step }
     }
+
+    /// What is heard at `pos`: a loop goes on after the end.
+    fn read(&self, sample: &Sample, pos: f64, speed: f32) -> Frame {
+        if !self.looped || pos < self.loop_start {
+            return sample.read(pos, speed);
+        }
+        let length = self.end - self.loop_start;
+        let pos = if pos < self.end { pos } else { self.loop_start + (pos - self.end) % length };
+        let read = |pos| {
+            // Otherwise the decay of the note would be heard as a pulse, or in a short loop as a tone.
+            let gain = self.level.map_or(1.0, |level| level / sample.level(pos, self.end));
+            sample.read(pos, speed).map(|x| x * gain.clamp(1.0 / MAX_LEVELING, MAX_LEVELING))
+        };
+        let into_fade = pos - (self.end - self.fade);
+        if into_fade > 0.0 {
+            blend(read(pos), read(pos - length), (into_fade / self.fade) as f32, self.similarity)
+        } else {
+            read(pos)
+        }
+    }
+
+    /// Where the wave continues most like it does at `pos`, `from` there on, and how similar it is.
+    fn find_similar(&self, sample: &Sample, pos: f64, from: f64) -> (f64, f32) {
+        // On whole steps, no interpolation is needed.
+        let on_step = |pos: f64| (pos / self.step).round() * self.step;
+        let read = |from: f64, i: usize| self.read(sample, from + i as f64 * self.step, self.step as f32);
+        let (pos_on_step, from) = (on_step(pos), on_step(from));
+        let wanted: [Frame; JUMP_FADE] = std::array::from_fn(|i| read(pos_on_step, i));
+        let there: [Frame; JUMP_CHOICES + JUMP_FADE] = std::array::from_fn(|i| read(from, i));
+        let found: [f32; JUMP_CHOICES] = std::array::from_fn(|i| similarity(&wanted, &there[i..i + JUMP_FADE]));
+        let best = (1..JUMP_CHOICES - 1).max_by(|&a, &b| found[a].total_cmp(&found[b])).unwrap();
+        // The peak is between the steps.
+        let (before, peak, after) = (found[best - 1], found[best], found[best + 1]);
+        let curve = 2.0 * peak - before - after;
+        let offset = if curve > 1.0e-6 { ((after - before) / (2.0 * curve)).clamp(-0.5, 0.5) } else { 0.0 };
+        (pos - pos_on_step + from + (best as f64 + offset as f64) * self.step, peak)
+    }
+}
+
+/// Crossfades without a change in loudness, however similar the two are.
+fn blend(from: Frame, to: Frame, mix: f32, similarity: f32) -> Frame {
+    let power = 1.0 - 2.0 * mix * (1.0 - mix) * (1.0 - similarity.clamp(0.0, 1.0));
+    [0, 1].map(|c| (from[c] + (to[c] - from[c]) * mix) / power.sqrt())
 }
 
 impl Voice {
     fn sounding(&self) -> bool {
         !matches!(self.stage, Stage::Off | Stage::Cut)
+    }
+
+    /// Jumps to stay close to `target`.
+    fn follow_target(&mut self, sample: &Sample, region: &Region) {
+        let steps = |n: usize| n as f64 * region.step;
+        // After a jump there has to be time for the next one.
+        let last = if region.looped { f64::INFINITY } else { region.end - steps(JUMP_CHOICES + 2 * JUMP_FADE) };
+        let jump = if region.stretch > 1.0 {
+            self.pos - self.target > steps(MAX_DRIFT) || self.pos > region.end - steps(JUMP_FADE) && !region.looped
+        } else {
+            self.target - self.pos > steps(MAX_DRIFT) && self.target < last
+        };
+        let from = self.target.min(last);
+        if jump && from >= region.start {
+            self.old_pos = self.pos;
+            (self.pos, self.similarity) = region.find_similar(sample, self.pos, from);
+            self.fading = steps(JUMP_FADE);
+        }
     }
 
     fn next(&mut self, sample: &Sample, region: &Region, env: &Envelope, speed: f32, declick: f32) -> Option<Frame> {
@@ -97,34 +194,44 @@ impl Voice {
             Stage::Release => self.level *= env.release,
             Stage::Cut => self.level *= env.cut,
         }
-        let length = region.end - region.loop_start;
-        if region.looped && self.pos >= region.end {
-            self.pos = region.loop_start + (self.pos - region.end) % length;
+        if self.fading <= 0.0 {
+            self.follow_target(sample, region);
+        }
+        if self.fading <= 0.0 {
+            self.old_pos = self.pos;
+        }
+        let last = self.pos.max(self.target);
+        if region.looped {
+            let first = self.pos.min(self.target).min(self.old_pos);
+            if first >= region.end {
+                let length = region.end - region.loop_start;
+                let back = ((first - region.end) / length).floor() * length + length;
+                self.pos -= back;
+                self.target -= back;
+                self.old_pos -= back;
+            }
         }
         let faded_out = matches!(self.stage, Stage::Release | Stage::Cut) && self.level < SILENCE;
-        if faded_out || self.pos >= region.end {
+        if faded_out || !region.looped && last >= region.end {
             *self = Self::default();
             return None;
         }
 
-        let mut frame = sample.read(self.pos, speed);
+        let target_speed = speed / region.stretch;
+        let mut frame = region.read(sample, self.pos, speed);
+        if self.fading > 0.0 {
+            let mix = self.fading / (JUMP_FADE as f64 * region.step);
+            frame = blend(frame, region.read(sample, self.old_pos, speed), mix as f32, self.similarity);
+            self.fading -= speed as f64;
+        }
         let mut gain = self.level * self.velocity;
-        if region.looped && self.pos >= region.loop_start {
-            // Otherwise the decay of the note would be heard as a pulse.
-            let leveling = |pos| (region.level / sample.level(pos)).clamp(1.0 / MAX_LEVELING, MAX_LEVELING);
-            frame = frame.map(|x| x * leveling(self.pos));
-            let into_fade = self.pos - (region.end - region.fade);
-            if into_fade > 0.0 {
-                let mix = (into_fade / region.fade) as f32;
-                let pos = self.pos - length;
-                let other = sample.read(pos, speed).map(|x| x * leveling(pos));
-                frame = [0, 1].map(|c| frame[c] + (other[c] - frame[c]) * mix);
-            }
-        } else if !region.looped {
-            let samples_left = (region.end - self.pos) as f32 / speed;
+        if !region.looped {
+            let samples_left = (region.end - last) as f32 / speed.max(target_speed);
             gain *= (samples_left / declick).min(1.0);
         }
         self.pos += speed as f64;
+        self.old_pos += speed as f64;
+        self.target += target_speed as f64;
         Some(frame.map(|x| x * gain))
     }
 }
@@ -193,6 +300,7 @@ impl Engine {
         }
         // Voices that are off have a level of 0.
         let free = self.voices.iter_mut().filter(|v| !v.sounding()).min_by(|a, b| a.level.total_cmp(&b.level));
+        let start = p.start.value() as f64 * self.sample.len() as f64;
         *free.unwrap() = Voice {
             stage: Stage::Attack,
             level: 0.0,
@@ -201,7 +309,9 @@ impl Engine {
             velocity,
             held: true,
             age: self.notes_played,
-            pos: Region::new(p, &self.sample).start,
+            pos: start,
+            target: start,
+            ..Default::default()
         };
         self.notes_played += 1;
     }
@@ -304,6 +414,27 @@ mod tests {
     }
 
     #[test]
+    fn stretching_changes_the_length_but_not_the_pitch() {
+        for stretch in [0.25, 0.7, 1.3, 4.0] {
+            for (note, speed) in [(A4 - 12, 0.5), (A4, 1.0), (A4 + 12, 2.0)] {
+                let (mut engine, mut p) = setup(Mode::OneShot);
+                p.stretch = FloatParam::new("Stretch", stretch, FloatRange::Linear { min: 0.25, max: 4.0 });
+                engine.note_on(&p, 0, note, 1.0);
+                let out = render(&mut engine, &p, 9.0);
+                let len = out.iter().rposition(|&x| x != 0.0).unwrap();
+                let expected = stretch / speed * SR;
+                assert!((len as f32 / expected - 1.0).abs() < 0.01, "{len} samples instead of {expected}");
+                let heard = frequency(&out[..len]);
+                assert!((heard / speed - 440.0).abs() < 5.0, "{heard} Hz, stretched {stretch}x");
+                let slope = std::f32::consts::TAU * 440.0 * speed / SR;
+                assert!(largest_step(&out[..len - 200]) < slope * 1.1, "clicks when stretched {stretch}x");
+                // Neither does it pulse.
+                assert!(out[1000..len - 1000].chunks(480).all(|x| (peak(x) - 1.0).abs() < 0.03));
+            }
+        }
+    }
+
+    #[test]
     fn modes_differ_in_when_the_note_ends() {
         for (mode, after_release, at_the_end) in
             [(Mode::OneShot, true, false), (Mode::Gate, false, false), (Mode::Loop, false, true)]
@@ -356,13 +487,15 @@ mod tests {
 
     #[test]
     fn loop_of_a_decaying_note_does_not_pulse() {
-        // Loses 17 dB a second. As a steady note it's evened out, but a rhythm isn't.
-        for (rhythm, pulses) in [(false, false), (true, true)] {
-            let (mut engine, p) = setup(Mode::Loop);
-            let audio = (0..48_000).map(|i| {
-                let t = i as f32 / SR;
-                let freq = if rhythm { 440.0 + 220.0 * (t * 8.0).floor() } else { 440.0 };
-                [(-2.0 * t).exp() * (std::f32::consts::TAU * ((freq * t) % 1.0)).sin(); 2]
+        // Loses 17 dB a second, and is followed by another note.
+        for (level, pulses) in [(true, false), (false, true)] {
+            let (mut engine, mut p) = setup(Mode::Loop);
+            p.level = BoolParam::new("Level", level);
+            p.end = FloatParam::new("End", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
+            p.loop_start = FloatParam::new("Loop", 0.25, FloatRange::Linear { min: 0.0, max: 1.0 });
+            let audio = (0..96_000).map(|i| {
+                let t = (i % 48_000) as f32 / SR;
+                [(-2.0 * t).exp() * (std::f32::consts::TAU * ((440.0 * t) % 1.0)).sin(); 2]
             });
             engine.sample = Arc::new(Sample::new(audio.collect(), SR));
             engine.note_on(&p, 0, A4, 1.0);
@@ -394,13 +527,15 @@ mod tests {
     fn any_marker_order_is_safe() {
         for mode in [Mode::OneShot, Mode::Loop] {
             for (start, loop_start, end) in [(1.0, 0.0, 0.0), (0.0, 1.0, 0.5), (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)] {
-                let (mut engine, mut p) = setup(mode);
-                let at = |x| FloatParam::new("", x, FloatRange::Linear { min: 0.0, max: 1.0 });
-                (p.start, p.loop_start, p.end) = (at(start), at(loop_start), at(end));
-                for note in [0, A4, 127] {
-                    engine.note_on(&p, 0, note, 1.0);
+                for stretch in [0.25, 1.0, 4.0] {
+                    let (mut engine, mut p) = setup(mode);
+                    let at = |x| FloatParam::new("", x, FloatRange::Linear { min: 0.0, max: 4.0 });
+                    (p.start, p.loop_start, p.end, p.stretch) = (at(start), at(loop_start), at(end), at(stretch));
+                    for note in [0, A4, 127] {
+                        engine.note_on(&p, 0, note, 1.0);
+                    }
+                    assert!(render(&mut engine, &p, 0.2).iter().all(|x| x.is_finite() && x.abs() < 4.0));
                 }
-                assert!(render(&mut engine, &p, 0.2).iter().all(|x| x.is_finite() && x.abs() < 4.0));
             }
         }
     }

@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock};
 mod delay;
 mod editor;
 mod engine;
+mod factory;
 mod filter;
 mod fx;
 mod insert;

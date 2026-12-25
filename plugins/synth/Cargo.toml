@@ -12,3 +12,6 @@ nih_plug.workspace = true
 nih_plug_egui.workspace = true
 pedal.workspace = true
 realfft = "3"
+
+[dev-dependencies]
+serde_json = "1"
