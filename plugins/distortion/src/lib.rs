@@ -54,7 +54,7 @@ impl Effect for Distortion {
     const CLAP_FEATURE: ClapFeature = ClapFeature::Distortion;
     const VST3_CATEGORY: Vst3SubCategory = Vst3SubCategory::Distortion;
     const ACCENT: Color32 = Color32::from_rgb(222, 112, 32);
-    const WINDOW_WIDTH: u32 = 320;
+    const WINDOW_WIDTH: u32 = 350;
 
     fn new(_: &DistortionParams) -> Self {
         Self {

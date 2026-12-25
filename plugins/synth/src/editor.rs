@@ -7,6 +7,7 @@ use nih_plug_egui::egui::{
     self, epaint::PathStroke, pos2, vec2, Align2, Color32, DragAndDrop, FontId, Frame, Id, LayerId, Order, Painter,
     Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, UiBuilder,
 };
+use pedal::presets::Presets;
 use pedal::theme::{self, *};
 use pedal::widgets::{edit, paint_arc, paint_knob};
 use std::sync::atomic::Ordering;
@@ -29,6 +30,7 @@ const STEP_LEVELS: f32 = 12.0;
 struct EditorState {
     params: Arc<SynthParams>,
     monitor: Arc<Monitor>,
+    presets: Presets,
     tab: Tab,
 }
 
@@ -48,7 +50,7 @@ struct Cx<'a> {
 }
 
 pub fn create(params: Arc<SynthParams>, monitor: Arc<Monitor>) -> Option<Box<dyn Editor>> {
-    let state = EditorState { params: params.clone(), monitor, tab: Tab::Env(0) };
+    let state = EditorState { params: params.clone(), monitor, presets: Presets::new("pedanT Synth", &[]), tab: Tab::Env(0) };
     create_egui_editor(params.editor_state.clone(), state, |ctx, _| theme::apply(ctx), draw)
 }
 
@@ -92,9 +94,11 @@ fn draw(ctx: &egui::Context, setter: &ParamSetter, st: &mut EditorState) {
         let left = ui.max_rect().left() + 12.0;
         let top = ui.max_rect().top();
         let painter = ui.painter();
-        painter.text(pos2(left, top + 21.0), Align2::LEFT_CENTER, "pedanT Synth", small(18.0), COLOR);
+        let title = painter.text(pos2(left, top + 21.0), Align2::LEFT_CENTER, "pedanT Synth", small(18.0), COLOR);
         let hint = "Drag a colored tab onto a knob to modulate it, then drag the chip below the knob";
         painter.text(pos2(left + 1136.0, top + 21.0), Align2::RIGHT_CENTER, hint, small(12.0), TEXT_FAINT);
+        let beside = Rect::from_min_size(pos2(title.right() + 16.0, top + 8.0), vec2(300.0, 26.0));
+        ui.scope_builder(UiBuilder::new().max_rect(beside), |ui| st.presets.menu(ui, setter, p));
 
         // Every row is a list of widths, which add up to 1136 with the gaps.
         let mut y = top + 40.0;

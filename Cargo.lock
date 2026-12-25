@@ -1620,6 +1620,7 @@ dependencies = [
  "nih_plug",
  "nih_plug_egui",
  "realfft",
+ "serde_json",
 ]
 
 [[package]]

@@ -17,6 +17,7 @@ use crate::params::{AnalyzerMode, EqParams, DISPLAY_RANGES, MAX_GAIN_DB};
 use crate::shared::Shared;
 use pedal::analyzer::Spectrum;
 use pedal::graph::{Columns, F_MAX, F_MIN};
+use pedal::presets::Presets;
 use pedal::theme::{self, *};
 
 const HEADER_H: f32 = 44.0;
@@ -36,6 +37,7 @@ pub struct EditorState {
     trig: Vec<Trig>,
     pre: Spectrum,
     post: Spectrum,
+    presets: Presets,
 }
 
 pub fn create(params: Arc<EqParams>, shared: Arc<Shared>) -> Option<Box<dyn Editor>> {
@@ -51,6 +53,7 @@ pub fn create(params: Arc<EqParams>, shared: Arc<Shared>) -> Option<Box<dyn Edit
         trig: Vec::new(),
         pre: Spectrum::default(),
         post: Spectrum::default(),
+        presets: Presets::new("pedanT EQ", &[]),
     };
     create_egui_editor(params.editor_state.clone(), state, |ctx, _| theme::apply(ctx), draw)
 }
@@ -161,7 +164,7 @@ fn draw(ctx: &Context, setter: &ParamSetter, st: &mut EditorState) {
 
             graph::show(ui, setter, st, plot, piano);
             panel::show(ui, setter, st, plot);
-            draw_header(ui, st, header, plot);
+            draw_header(ui, setter, st, header, plot);
             draw_meters(ui, st, meters);
             draw_footer(ui, setter, st, footer);
         });
@@ -173,12 +176,15 @@ fn draw(ctx: &Context, setter: &ParamSetter, st: &mut EditorState) {
     }
 }
 
-fn draw_header(ui: &mut Ui, st: &mut EditorState, rect: Rect, plot: Rect) {
+fn draw_header(ui: &mut Ui, setter: &ParamSetter, st: &mut EditorState, rect: Rect, plot: Rect) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, BAR_BG);
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, Color32::from_rgb(34, 36, 48)));
     let name = painter.text(pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, "pedanT", FontId::proportional(17.0), TEXT);
-    painter.text(pos2(name.right() + 6.0, rect.center().y), Align2::LEFT_CENTER, "EQ", FontId::proportional(17.0), ACCENT);
+    let name = painter.text(pos2(name.right() + 6.0, rect.center().y), Align2::LEFT_CENTER, "EQ", FontId::proportional(17.0), ACCENT);
+    let left = rect.shrink2(vec2(0.0, 8.0)).with_min_x(name.right() + 16.0);
+    let mut child = ui.new_child(UiBuilder::new().max_rect(left).layout(Layout::left_to_right(Align::Center)));
+    st.presets.menu(&mut child, setter, &*st.params);
 
     let used = st.params.bands.iter().filter(|b| b.used.value()).count();
     painter.text(

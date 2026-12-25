@@ -5,6 +5,7 @@ use nih_plug_egui::create_egui_editor;
 use nih_plug_egui::egui::{
     self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Layout, Mesh, Rect, RichText, Sense, Stroke, Ui,
 };
+use pedal::presets::Presets;
 use pedal::theme::{self, *};
 use pedal::widgets::knob;
 use std::sync::Arc;
@@ -26,12 +27,16 @@ struct EditorState {
     shared: Arc<Shared>,
     /// Asks for a file and loads it. Gives `None` if cancelled.
     loading: Option<JoinHandle<Option<Result<Sample, String>>>>,
+    /// What is loading belongs to a preset, which has the other settings too.
+    from_preset: bool,
+    presets: Presets,
     /// Where the marker being dragged is. The parameter follows with a delay.
     dragged: f32,
 }
 
 pub fn create(params: Arc<SamplerParams>, shared: Arc<Shared>) -> Option<Box<dyn Editor>> {
-    let state = EditorState { params: params.clone(), shared, loading: None, dragged: 0.0 };
+    let presets = Presets::new("pedanT Sampler", &["sample"]);
+    let state = EditorState { params: params.clone(), shared, loading: None, from_preset: false, presets, dragged: 0.0 };
     create_egui_editor(params.editor_state.clone(), state, |ctx, _| theme::apply(ctx), draw)
 }
 
@@ -45,8 +50,14 @@ fn draw(ctx: &egui::Context, setter: &ParamSetter, st: &mut EditorState) {
     ctx.request_repaint();
     if st.loading.as_ref().is_some_and(JoinHandle::is_finished) {
         match st.loading.take().unwrap().join() {
+            Ok(Some(Ok(sample))) if st.from_preset => st.shared.publish(sample),
             Ok(Some(Ok(sample))) => install(setter, st, sample),
-            Ok(Some(Err(error))) => *st.shared.error.lock().unwrap() = error,
+            Ok(Some(Err(error))) => {
+                if st.from_preset {
+                    st.shared.publish(Sample::default());
+                }
+                *st.shared.error.lock().unwrap() = error;
+            }
             Ok(None) => {}
             Err(_) => *st.shared.error.lock().unwrap() = "Can't load this file".to_owned(),
         }
@@ -54,7 +65,7 @@ fn draw(ctx: &egui::Context, setter: &ParamSetter, st: &mut EditorState) {
 
     egui::CentralPanel::default().frame(Frame::new().fill(BG_TOP).inner_margin(MARGIN)).show(ctx, |ui| {
         let sample = st.shared.sample.lock().unwrap().clone();
-        header(ui, st, &sample);
+        header(ui, setter, st, &sample);
         ui.add_space(8.0);
         waveform(ui, setter, st, &sample);
         ui.add_space(10.0);
@@ -82,12 +93,28 @@ fn choose_file(st: &mut EditorState) {
     }
     // macOS wants the dialog opened from this thread, but it can be awaited elsewhere.
     let file = dialog.pick_file();
+    st.from_preset = false;
     st.loading = Some(std::thread::spawn(|| pollster::block_on(file).map(|file| Sample::load(file.path()))));
 }
 
-fn header(ui: &mut Ui, st: &mut EditorState, sample: &Sample) {
+/// Gets the file that a preset asks for.
+fn load_from_preset(st: &mut EditorState, sample: &Sample) {
+    let path = st.params.path.lock().unwrap().clone();
+    if path.as_os_str().is_empty() {
+        st.shared.publish(Sample::default());
+    } else if path != sample.path {
+        st.from_preset = true;
+        st.loading = Some(std::thread::spawn(move || Some(Sample::load(&path))));
+    }
+}
+
+fn header(ui: &mut Ui, setter: &ParamSetter, st: &mut EditorState, sample: &Sample) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("pedanT Sampler").size(18.0).strong().color(COLOR));
+        let menu = ui.add_enabled_ui(st.loading.is_none(), |ui| st.presets.menu(ui, setter, &*st.params));
+        if menu.inner {
+            load_from_preset(st, sample);
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add_enabled(st.loading.is_none(), egui::Button::new("Load sample…")).clicked() {
                 choose_file(st);

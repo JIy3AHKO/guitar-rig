@@ -25,6 +25,16 @@ The effects are mono: stereo inputs are averaged and the result is sent to both
 channels. The tuner, the EQ, the multiband compressor, and any pedal that is
 switched off keep the signal stereo.
 
+## Presets
+
+Every plugin has a **Presets** menu at the top: type a name to save the settings, or
+click a preset to load it. *Default* resets the plugin. The switch that turns a
+plugin off isn't part of a preset, and a sampler preset has the path of the audio
+file, not the audio.
+
+Presets are files, so you can rename, delete and share them in
+`~/.local/share/pedanT/` (macOS: `~/Library/Application Support/pedanT/`).
+
 ## pedanT EQ
 
 - **Shapes**: Bell, Low/High Shelf, Low/High Cut (6–96 dB/oct), Notch, Band Pass, Tilt Shelf
@@ -127,7 +137,7 @@ On macOS pass `~/Library/Audio/Plug-Ins/VST3`. The CLAP versions stay in
 
 ```
 pedal/       Shared: the Effect trait, the Pedal<E> plugin wrapper (I/O, on/off,
-             window), knobs, frequency graph, spectrum analyzer, parameter constructors,
+             window), presets, knobs, frequency graph, spectrum analyzer, parameter constructors,
              filters, pitch detection, reverb, ADAA tanh
 plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ,
              the sampler and the synth have their own windows, so they don't use Pedal<E>

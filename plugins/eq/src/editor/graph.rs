@@ -279,8 +279,8 @@ pub fn show(ui: &mut Ui, setter: &ParamSetter, st: &mut EditorState, plot: Rect,
         }
     }
 
-    // Keyboard: delete removes the selected band.
-    if let Some(i) = st.selected {
+    // Keyboard: delete removes the selected band, unless a preset's name is being typed.
+    if let Some(i) = st.selected.filter(|_| !ui.ctx().wants_keyboard_input()) {
         if ui.input(|inp| inp.key_pressed(Key::Delete) || inp.key_pressed(Key::Backspace)) {
             remove_band(setter, &params, i);
             st.selected = None;

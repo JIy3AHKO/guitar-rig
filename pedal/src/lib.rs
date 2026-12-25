@@ -12,6 +12,7 @@ pub mod filters;
 pub mod graph;
 pub mod params;
 pub mod pitch;
+pub mod presets;
 pub mod reverb;
 pub mod shaper;
 pub mod testing;
@@ -19,6 +20,7 @@ pub mod theme;
 pub mod widgets;
 
 pub use nih_plug_egui::egui;
+use presets::Presets;
 
 /// Processing happens in sub-blocks of at most this many samples so that
 /// filter coefficients can follow smoothed parameters without per-sample cost.
@@ -172,9 +174,9 @@ impl<E: Effect> Plugin for Pedal<E> {
         let params = self.params.clone();
         create_egui_editor(
             params.editor_state.clone(),
-            (),
+            Presets::new(E::NAME, &[]),
             |ctx, _| ctx.set_visuals(egui::Visuals::dark()),
-            move |ctx, setter, _| {
+            move |ctx, setter, presets| {
                 // Automation and the tuner change what is shown: keep repainting.
                 ctx.request_repaint();
                 egui::CentralPanel::default()
@@ -184,6 +186,7 @@ impl<E: Effect> Plugin for Pedal<E> {
                             ui.label(RichText::new(E::NAME).size(18.0).strong().color(E::ACCENT));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 widgets::toggle(ui, setter, &params.enabled, "On", E::ACCENT);
+                                presets.menu(ui, setter, &params.effect);
                             });
                         });
                         ui.add_space(10.0);
