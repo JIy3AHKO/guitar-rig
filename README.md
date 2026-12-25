@@ -1,6 +1,6 @@
 # pedanT
 
-A set of guitar effect plugins, and a sampler, written in Rust with
+A set of guitar effect plugins, a sampler and a synthesizer, written in Rust with
 [nih-plug](https://github.com/robbert-vdh/nih-plug). Each builds as **VST3** and
 **CLAP** on macOS and Linux; chain them in your DAW in any order.
 
@@ -15,6 +15,7 @@ A set of guitar effect plugins, and a sampler, written in Rust with
 | pedanT EQ         | 24 bands, Output, Gain scale, Delta, Bypass           | Stereo, zero-latency parametric EQ with a spectrum analyzer, see [below](#pedant-eq) |
 | pedanT Multiband  | Per band: Threshold, Ratio, Gain, Attack, Release; two crossovers | Stereo three-band compressor that shows what it does to the spectrum, see [below](#pedant-multiband) |
 | pedanT Sampler    | Mode, Start, Loop, End, Crossfade, Root, Tune, ADSR, Gain | Instrument: plays an audio file with MIDI notes, see [below](#pedant-sampler) |
+| pedanT Synth      | 3 oscillators, 2 filters, inserts, 4 envelopes, 4 LFOs / step sequencers, 8 macros, 2 FX, EQ | Instrument: wavetable synthesizer in which nearly every knob can be modulated, see [below](#pedant-synth) |
 
 The pedals also have an **On** switch, crossfaded so it doesn't click. All
 parameters are host-automatable. Drag knobs vertically (Shift = fine), scroll to
@@ -68,6 +69,36 @@ to 5 minutes. If it's a single note, the root key and tuning are detected.
 
 The session stores the path of the file, not the audio, so keep the file in place.
 
+## pedanT Synth
+
+The three oscillators, the noise and the feedback each go to filter 1, filter 2 or
+both (**F1–F2**). **Series** sends filter 1 on into filter 2, and the **F1–F2** knob
+next to it sets which one is heard. FX 1, FX 2 and the EQ come after all voices.
+
+- **Oscillators**: 8 wavetables, scanned with **Position**. **Intensity** depends on
+  the mode: *Spectrum* takes harmonics away, *Formant* moves the formants up, *Bend*
+  squeezes one half of the wave (50 % is neutral)
+- **Mod Osc**: a sine that follows the keys, for ring, phase or position modulation
+  of the oscillators, or FM of the filters
+- **Filters**: low/highpass 12 and 24 dB, bandpass, notch, comb, and two saturated
+  ones: Howl and Acid
+- **Inserts**, per voice and before or after the filters: sine shaper, wavefolder,
+  bitcrusher, sample & hold, frequency shifter, delay
+- **FX**: chorus, flanger, phaser, delay, synced delay, reverb, tube
+- **Voices**: 16, each with up to 8 oscillators in unison; poly, mono or legato, with glide
+- Env 4 is always the envelope of the level as well
+
+| To modulate               |        |
+|---------------------------|--------|
+| Drag a colored tab onto a knob | Connect it (up to 32 connections) |
+| Drag the chip below the knob   | Amount; Shift = fine |
+| Right-click the chip      | Scale it by another source (e.g. the wheel or the velocity), or remove it |
+| **Matrix** tab            | All connections as a list |
+
+**Key** at 100 % on a cutoff follows the keys exactly. An LFO can also be a sequence
+of up to 16 steps: draw the levels, click a step's name to change its shape. Levels
+snap to twelfths (Shift = free), so 12.5 % on a pitch gives semitones.
+
 ## Building
 
 Requires a recent stable Rust toolchain.
@@ -97,9 +128,9 @@ On macOS pass `~/Library/Audio/Plug-Ins/VST3`. The CLAP versions stay in
 ```
 pedal/       Shared: the Effect trait, the Pedal<E> plugin wrapper (I/O, on/off,
              window), knobs, frequency graph, spectrum analyzer, parameter constructors,
-             filters, pitch detection, ADAA tanh
-plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ
-             and the sampler have their own windows, so they don't use Pedal<E>
+             filters, pitch detection, reverb, ADAA tanh
+plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ,
+             the sampler and the synth have their own windows, so they don't use Pedal<E>
 ```
 
 The audio thread never locks or allocates; buffers are allocated in `prepare()`.

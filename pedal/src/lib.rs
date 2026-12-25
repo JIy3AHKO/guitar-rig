@@ -12,6 +12,7 @@ pub mod filters;
 pub mod graph;
 pub mod params;
 pub mod pitch;
+pub mod reverb;
 pub mod shaper;
 pub mod testing;
 pub mod theme;

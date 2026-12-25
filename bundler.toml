@@ -24,3 +24,6 @@ name = "pedanT Multiband"
 
 [sampler]
 name = "pedanT Sampler"
+
+[synth]
+name = "pedanT Synth"

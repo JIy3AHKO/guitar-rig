@@ -31,16 +31,18 @@ fn arc_points(center: Pos2, radius: f32, from: f32, to: f32) -> Vec<Pos2> {
         .collect()
 }
 
-fn paint_knob(painter: &egui::Painter, center: Pos2, radius: f32, normalized: f32, accent: Color32) {
-    let a0 = knob_angle(0.0);
+/// An arc between two (normalized) positions of a knob.
+pub fn paint_arc(painter: &egui::Painter, center: Pos2, radius: f32, from: f32, to: f32, stroke: PathStroke) {
+    painter.add(Shape::line(arc_points(center, radius, knob_angle(from), knob_angle(to)), stroke));
+}
+
+/// The arc around it is 5 points further out than `radius`.
+pub fn paint_knob(painter: &egui::Painter, center: Pos2, radius: f32, normalized: f32, accent: Color32) {
     let a = knob_angle(normalized);
     let track_r = radius + 5.0;
-    painter.add(Shape::line(
-        arc_points(center, track_r, a0, knob_angle(1.0)),
-        PathStroke::new(3.0, TRACK),
-    ));
+    paint_arc(painter, center, track_r, 0.0, 1.0, PathStroke::new(3.0, TRACK));
     if normalized > 0.001 {
-        painter.add(Shape::line(arc_points(center, track_r, a0, a), PathStroke::new(3.0, accent)));
+        paint_arc(painter, center, track_r, 0.0, normalized, PathStroke::new(3.0, accent));
     }
     painter.circle_filled(center + vec2(0.0, 1.5), radius, Color32::from_black_alpha(90));
     painter.circle_filled(center, radius, KNOB_BG);
@@ -51,27 +53,10 @@ fn paint_knob(painter: &egui::Painter, center: Pos2, radius: f32, normalized: f3
     );
 }
 
-/// A rotary knob controlling a parameter.
-///
-/// Drag vertically to change (hold Shift for fine control), scroll to nudge,
-/// double-click to reset to the default.
-pub fn knob<P: Param>(ui: &mut Ui, setter: &ParamSetter, param: &P, diameter: f32, accent: Color32) -> Response {
-    labeled_knob(ui, setter, param, param.name(), diameter, accent)
-}
-
-pub fn labeled_knob<P: Param>(
-    ui: &mut Ui,
-    setter: &ParamSetter,
-    param: &P,
-    label: &str,
-    diameter: f32,
-    accent: Color32,
-) -> Response {
-    let width = diameter.max(64.0) + 12.0;
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(width, diameter + 52.0), Sense::click_and_drag());
-    let id = response.id;
-    let drag_id = id.with("drag_value");
+/// Lets a widget change a parameter: drag vertically (hold Shift for fine
+/// control), scroll to nudge, double-click to reset to the default.
+pub fn edit<P: Param>(ui: &Ui, setter: &ParamSetter, param: &P, response: &Response) {
+    let drag_id = response.id.with("drag_value");
 
     if response.drag_started() {
         setter.begin_set_parameter(param);
@@ -104,6 +89,25 @@ pub fn labeled_knob<P: Param>(
             setter.end_set_parameter(param);
         }
     }
+}
+
+/// A rotary knob controlling a parameter, see [`edit`].
+pub fn knob<P: Param>(ui: &mut Ui, setter: &ParamSetter, param: &P, diameter: f32, accent: Color32) -> Response {
+    labeled_knob(ui, setter, param, param.name(), diameter, accent)
+}
+
+pub fn labeled_knob<P: Param>(
+    ui: &mut Ui,
+    setter: &ParamSetter,
+    param: &P,
+    label: &str,
+    diameter: f32,
+    accent: Color32,
+) -> Response {
+    let width = diameter.max(64.0) + 12.0;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, diameter + 52.0), Sense::click_and_drag());
+    edit(ui, setter, param, &response);
 
     let painter = ui.painter_at(rect.expand(4.0));
     let center = pos2(rect.center().x, rect.top() + 8.0 + diameter / 2.0);
