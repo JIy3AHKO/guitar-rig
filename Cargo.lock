@@ -647,6 +647,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc7e7a64c02cf7a5b51e745a9e45f60660a286f151c238b9d397b3e923f5082f"
 
 [[package]]
+name = "epiano"
+version = "0.1.0"
+dependencies = [
+ "nih_plug",
+ "nih_plug_egui",
+ "pedal",
+]
+
+[[package]]
 name = "eq"
 version = "0.1.0"
 dependencies = [
@@ -2229,7 +2238,6 @@ dependencies = [
  "nih_plug_egui",
  "pedal",
  "realfft",
- "serde_json",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 # pedanT
 
-A set of guitar effect plugins, a sampler and a synthesizer, written in Rust with
-[nih-plug](https://github.com/robbert-vdh/nih-plug). Each builds as **VST3** and
+A set of guitar effect plugins, a sampler, a synthesizer and an electric piano, written
+in Rust with [nih-plug](https://github.com/robbert-vdh/nih-plug). Each builds as **VST3** and
 **CLAP** on macOS and Linux; chain them in your DAW in any order.
 
 | Plugin            | Controls                                              | Notes |
@@ -16,6 +16,7 @@ A set of guitar effect plugins, a sampler and a synthesizer, written in Rust wit
 | pedanT Multiband  | Per band: Threshold, Ratio, Gain, Attack, Release; two crossovers | Stereo three-band compressor that shows what it does to the spectrum, see [below](#pedant-multiband) |
 | pedanT Sampler    | Mode, Start, Loop, End, Crossfade, Level, Root, Tune, Stretch, ADSR, Gain | Instrument: plays an audio file with MIDI notes, see [below](#pedant-sampler) |
 | pedanT Synth      | 3 oscillators, 2 filters, inserts, 4 envelopes, 4 LFOs / step sequencers, 8 macros, 2 FX, EQ | Instrument: wavetable synthesizer in which nearly every knob can be modulated, see [below](#pedant-synth) |
+| pedanT E-Piano    | Hammer, Tine, Offset, Distance, Decay, Tremolo, Gain  | Instrument: physical model of a Rhodes, see [below](#pedant-e-piano) |
 
 The pedals also have an **On** switch, crossfaded so it doesn't click. All
 parameters are host-automatable. Drag knobs vertically (Shift = fine), scroll to
@@ -35,9 +36,10 @@ file, not the audio.
 Presets are files, so you can rename, delete and share them in
 `~/.local/share/pedanT/` (macOS: `~/Library/Application Support/pedanT/`).
 
-The synth comes with 16: gliding hip-hop leads, basses, pads and 80s sounds. Saving
-under the name of one of them replaces it; delete your file to get it back. They are
-in `plugins/synth/presets/`, listed in `src/factory.rs`.
+The synth comes with 16: gliding hip-hop leads, basses, pads and 80s sounds. The
+electric piano comes with [6](#pedant-e-piano). Saving under the name of one of them
+replaces it; delete your file to get it back. They are in the `presets/` folder of the
+plugin, listed in `src/factory.rs`.
 
 ## pedanT EQ
 
@@ -120,6 +122,29 @@ next to it sets which one is heard. FX 1, FX 2 and the EQ come after all voices.
 of up to 16 steps: draw the levels, click a step's name to change its shape. Levels
 snap to twelfths (Shift = free), so 12.5 % on a pitch gives semitones.
 
+## pedanT E-Piano
+
+No samples: each key has a tine that a hammer strikes and that swings past a magnetic
+pickup. Modes, decay and pickup are fitted to recordings of a 1977 Rhodes Mark I
+([jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d)).
+
+- **Hammer**: harder tips give a brighter attack
+- **Tine**: the bell-like ting of the attack
+- **Offset** of the tines from the middle of the pickups: at 0 % the octave is heard,
+  higher up the note itself
+- **Distance** to the pickups: closer barks more, like playing harder does
+- All keys can sound at once; velocity, pitch bend (±2 semitones), sustain pedal, also
+  half down
+
+| Preset           |        |
+|------------------|--------|
+| Stage 73         | The plain piano |
+| Suitcase 73      | Rounder, with the stereo tremolo of its built-in amp |
+| Felt Tips 1970   | The soft hammers of the early ones: warm, hardly any ting |
+| Dyno             | The bright, bell-like modification of the 80s |
+| Hard Bark        | Pickups close to the tines, growls when played hard |
+| Overtone Voicing | Tines in the middle of the pickups: the octave leads |
+
 ## Building
 
 Requires a recent stable Rust toolchain.
@@ -150,8 +175,8 @@ On macOS pass `~/Library/Audio/Plug-Ins/VST3`. The CLAP versions stay in
 pedal/       Shared: the Effect trait, the Pedal<E> plugin wrapper (I/O, on/off,
              window), presets, knobs, frequency graph, spectrum analyzer, parameter constructors,
              filters, pitch detection, reverb, ADAA tanh
-plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ,
-             the sampler and the synth have their own windows, so they don't use Pedal<E>
+plugins/*/   One crate per plugin: its parameters, DSP and controls. The EQ
+             and the instruments have their own windows, so they don't use Pedal<E>
 ```
 
 The audio thread never locks or allocates; buffers are allocated in `prepare()`.

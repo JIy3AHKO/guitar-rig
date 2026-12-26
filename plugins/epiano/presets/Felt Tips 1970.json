@@ -1,0 +1,8 @@
+{
+  "decay": 0.9,
+  "distance": 1.4,
+  "gain": 1.33,
+  "hammer": 0.1,
+  "offset": 0.8,
+  "tine": 0.35
+}

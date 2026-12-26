@@ -1,6 +1,8 @@
 //! Helpers for the plugins' tests.
 
 use nih_plug::prelude::*;
+use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 use crate::Effect;
 
@@ -47,4 +49,27 @@ pub fn assert_bounded<E: Effect>(params: &E::Params, max: f32) {
     assert!(out.iter().all(|v| v.is_finite()), "non-finite output");
     assert!(peak < max, "peak {peak} exceeds {max}");
     assert!(peak > 1.0e-4, "output is silent");
+}
+
+/// Checks that factory presets have known parameters and values in range.
+pub fn assert_presets_fit(params: &dyn Params, factory: &[(&str, &str)]) {
+    let by_id: HashMap<_, _> = params.param_map().into_iter().map(|(id, param, _)| (id, param)).collect();
+    for (name, preset) in factory {
+        for (id, value) in serde_json::from_str::<Map<String, Value>>(preset).unwrap() {
+            let param = by_id.get(&id).unwrap_or_else(|| panic!("{name}: no {id}"));
+            // SAFETY: `params` outlives the pointer.
+            let valid = unsafe {
+                match param {
+                    ParamPtr::EnumParam(_) => param.string_to_normalized_value(value.as_str().unwrap()).is_some(),
+                    ParamPtr::BoolParam(_) => value.is_boolean(),
+                    _ => {
+                        let plain = value.as_f64().unwrap() as f32;
+                        let kept = param.preview_plain(param.preview_normalized(plain));
+                        (kept - plain).abs() <= 1e-3 * plain.abs().max(1.0)
+                    }
+                }
+            };
+            assert!(valid, "{name}: {id} can't be {value}");
+        }
+    }
 }

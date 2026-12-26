@@ -27,3 +27,6 @@ name = "pedanT Sampler"
 
 [synth]
 name = "pedanT Synth"
+
+[epiano]
+name = "pedanT E-Piano"
